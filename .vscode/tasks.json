@@ -1,0 +1,17 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "FarmConnect: serve",
+      "type": "process",
+      "command": "C:\\xampp\\php\\php.exe",
+      "args": ["spark", "serve"],
+      "options": {
+        "env": {
+          "CI_ENVIRONMENT": "development"
+        }
+      },
+      "problemMatcher": []
+    }
+  ]
+}

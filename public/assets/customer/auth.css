@@ -1,0 +1,81 @@
+
+:root{--navy:#102a43;--green:#337a56;--green-dark:#276447;--green-soft:#eaf4ec;--ink:#182b3c;--muted:#718191;--line:#e0e8ec;--danger:#c64545}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{font-family:'DM Sans',system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;color:var(--ink);background:#f3f7f5}
+a{color:var(--green);text-decoration:none;font-weight:600}a:hover{color:var(--green-dark);text-decoration:underline}
+h1,.brand-name{font-family:Manrope,'DM Sans',sans-serif;letter-spacing:-.035em}
+
+.auth{min-height:100vh;display:grid;grid-template-columns:minmax(320px,.9fr) 1.1fr}
+
+/* ---- left: brand panel ---- */
+.auth-side{position:relative;overflow:hidden;background:linear-gradient(160deg,#12324a 0%,#102a43 55%,#0d3b3a 100%);color:#d4e0e8;
+  padding:42px 48px;display:flex;flex-direction:column;justify-content:space-between}
+.auth-side::before,.auth-side::after{content:"";position:absolute;border-radius:50%;pointer-events:none}
+.auth-side::before{width:420px;height:420px;right:-160px;top:-140px;background:radial-gradient(circle,rgba(100,208,160,.22),transparent 68%)}
+.auth-side::after{width:380px;height:380px;left:-150px;bottom:-150px;background:radial-gradient(circle,rgba(67,183,201,.18),transparent 68%)}
+.brand{display:flex;align-items:center;gap:12px;color:#fff;position:relative;z-index:1}
+.brand:hover{text-decoration:none;color:#fff}
+.brand-mark{width:40px;height:40px;border-radius:12px;background:#5cc6a0;color:#0a3a2c;display:grid;place-items:center;font:800 14px Manrope,sans-serif}
+.brand-name{font-weight:800;font-size:19px;line-height:1}
+.brand-name small{display:block;margin-top:5px;font:700 8px 'DM Sans',sans-serif;letter-spacing:.14em;color:#8fb3c0}
+.side-copy{position:relative;z-index:1;max-width:400px}
+.side-copy h2{font:800 30px/1.15 Manrope,sans-serif;letter-spacing:-.04em;color:#fff;margin:0 0 14px}
+.side-copy p{color:#9db6c4;line-height:1.7;margin:0 0 26px;font-size:13px}
+.feature{display:flex;gap:12px;align-items:flex-start;margin-bottom:14px;font-size:12px;color:#c9dae3}
+.feature i{flex:none;width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.09);display:grid;place-items:center;font-style:normal;color:#7fe0b9;font-size:14px}
+.feature b{display:block;color:#fff;font-size:12.5px;margin-bottom:2px}
+.side-foot{position:relative;z-index:1;font-size:10px;color:#7f99a8;letter-spacing:.08em}
+
+/* ---- right: form ---- */
+.auth-main{display:flex;align-items:center;justify-content:center;padding:36px 24px}
+.auth-card{width:100%;max-width:410px;animation:rise .5s cubic-bezier(.2,.7,.2,1) both}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.mobile-brand{display:none}
+.eyebrow{font-size:10px;font-weight:700;letter-spacing:.14em;color:#7b8d9b}
+.auth-card h1{font-size:32px;font-weight:800;margin:8px 0 8px}
+.lead{color:var(--muted);margin:0 0 26px;font-size:13.5px;line-height:1.6}
+
+.alert{display:flex;gap:10px;align-items:flex-start;background:#fdeeee;border:1px solid #f4cccc;color:#a63a3a;border-radius:10px;padding:11px 13px;font-size:12.5px;margin-bottom:18px;animation:shake .4s}
+@keyframes shake{20%{transform:translateX(-5px)}40%{transform:translateX(5px)}60%{transform:translateX(-3px)}80%{transform:translateX(3px)}}
+
+.field{margin-bottom:16px}
+.field label{display:block;font-size:12px;font-weight:700;color:#405366;margin-bottom:7px}
+.control{position:relative}
+.control input{width:100%;height:46px;border:1px solid var(--line);border-radius:11px;background:#fff;padding:0 14px;font:inherit;color:var(--ink);transition:border-color .15s,box-shadow .15s}
+.control input::placeholder{color:#a3b0ba}
+.control input:hover{border-color:#c9d6dd}
+.control input:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 4px rgba(51,122,86,.13)}
+.control.has-toggle input{padding-right:62px}
+.toggle{position:absolute;right:8px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--green);font:700 11px 'DM Sans',sans-serif;padding:7px 9px;border-radius:7px;cursor:pointer}
+.toggle:hover{background:var(--green-soft)}
+
+.submit{width:100%;height:48px;margin-top:6px;border:0;border-radius:11px;background:var(--green);color:#fff;font:700 14px 'DM Sans',sans-serif;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:9px;transition:background .15s,transform .12s,box-shadow .15s;box-shadow:0 8px 20px rgba(51,122,86,.22)}
+.submit:hover{background:var(--green-dark);box-shadow:0 10px 24px rgba(51,122,86,.3)}
+.submit:active{transform:scale(.985)}
+.submit:focus-visible{outline:none;box-shadow:0 0 0 4px rgba(51,122,86,.25)}
+.submit[disabled]{opacity:.8;cursor:progress}
+.spinner{width:15px;height:15px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;display:none}
+.submit[disabled] .spinner{display:inline-block}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.switch{text-align:center;margin:20px 0 0;font-size:12.5px;color:var(--muted)}
+.demo{margin-top:22px;border:1px dashed #cdd9d2;border-radius:12px;padding:13px 14px;background:#f8fbf9}
+.demo h3{margin:0 0 9px;font:700 9px 'DM Sans',sans-serif;letter-spacing:.14em;color:#6b8478}
+.demo button{display:flex;justify-content:space-between;align-items:center;width:100%;border:0;background:none;padding:7px 8px;margin:0 -8px;border-radius:8px;
+  font:inherit;font-size:12px;color:#4f6558;cursor:pointer;text-align:left;width:calc(100% + 16px)}
+.demo button:hover{background:var(--green-soft)}
+.demo button span:last-child{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;color:#7a8f83}
+.demo small{display:block;margin-top:6px;font-size:10px;color:#8a9a92}
+.back{display:inline-block;margin-top:22px;font-size:12px;color:var(--muted);font-weight:500}
+
+@media(max-width:900px){
+  .auth{grid-template-columns:1fr}
+  .auth-side{display:none}
+  .auth-main{align-items:flex-start;padding:28px 18px 40px;background:linear-gradient(180deg,#e9f3ee,#f3f7f5 240px)}
+  .mobile-brand{display:flex;margin:0 0 28px}
+  .mobile-brand .brand-name{color:var(--navy)}.mobile-brand .brand-name small{color:#7b8d9b}
+  .auth-card h1{font-size:28px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

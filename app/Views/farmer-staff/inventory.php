@@ -1,0 +1,4 @@
+<?= $this->extend('layouts/portal') ?><?= $this->section('content') ?>
+<div class="page-heading"><div><div class="eyebrow">HARVEST & STOCK</div><h1>Vegetable inventory</h1><p>Current available quantities include confirmed harvests and customer reservations.</p></div></div>
+<section class="panel"><div class="table-responsive"><table class="table data-table"><thead><tr><th>Vegetable</th><th>Available</th><th>Reserved for customers</th><th>Price per kg</th></tr></thead><tbody><?php foreach ($products as $product): ?><tr><td><b><?= esc($product['name']) ?></b></td><td><?= max(0, (int) $product['stock'] - (int) $product['reserved']) ?> kg</td><td><?= (int) $product['reserved'] ?> kg</td><td><?= esc(number_format((float) $product['price'], 2)) ?></td></tr><?php endforeach ?></tbody></table></div><a class="btn btn-primary" href="/crop-harvest">Open harvest readiness</a></section>
+<?= $this->endSection() ?>
