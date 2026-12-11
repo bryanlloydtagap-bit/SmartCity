@@ -24,6 +24,7 @@ $routes->group('', ['filter' => 'role:admin'], static function (RouteCollection 
     $routes->get('orders', 'Pages::orders');
     $routes->get('inventory', 'Pages::inventory');
     $routes->get('harvesting-reports', 'Pages::harvestReports');
+    $routes->get('monthly-report', 'Pages::harvestReports');
     $routes->get('reports', 'Pages::reports');
     $routes->get('settings', 'Pages::settings');
 });
@@ -43,9 +44,10 @@ $routes->group('api', static function (RouteCollection $routes): void {
         $routes->post('waste/(:segment)/assign', 'Api::assignWasteTask/$1');
         $routes->post('settings', 'Api::saveSettings');
         $routes->post('inventory/(:segment)', 'Api::updateInventory/$1');
+        $routes->post('products/(:segment)/details', 'Api::updateProductDetails/$1');
+        $routes->post('products/(:segment)/archive', 'Api::archiveProduct/$1');
         $routes->post('users', 'Api::createUser');
         $routes->post('users/(:segment)/status', 'Api::userStatus/$1');
-        $routes->post('users/(:segment)/role', 'Api::userRole/$1');
     });
 
     $routes->group('', ['filter' => 'role:admin,personnel'], static function (RouteCollection $routes): void {
@@ -63,6 +65,7 @@ $routes->group('api', static function (RouteCollection $routes): void {
     });
 
     $routes->group('', ['filter' => 'role:admin,personnel,resident'], static function (RouteCollection $routes): void {
+        $routes->post('orders/(:segment)/payment', 'Api::orderPayment/$1');
         $routes->post('notifications/(:segment)/read', 'Api::readNotification/$1');
     });
 });

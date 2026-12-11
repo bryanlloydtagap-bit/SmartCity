@@ -69,25 +69,63 @@ final class Api extends BaseController
     public function updateInventory(string $productId)
     {
         $data = $this->request->getJSON(true) ?? [];
-        if (! $this->validateData($data, ['stock' => 'required|is_natural', 'price' => 'required|decimal'])) return $this->json(['error' => implode(' ', $this->validator->getErrors())], 422);
-        if (! is_bool($data['active'])) return $this->json(['error' => 'Product status must be true or false.'], 422);
-        $result = (new FarmProductService())->updateInventory($productId, (int) $data['stock'], (float) $data['price'], $data['active']);
+        if (isset($data['stock']) && ! is_int($data['stock'])) return $this->json(['error' => 'Stock must be a whole number.'], 422);
+        if (isset($data['price']) && (! is_numeric($data['price']) || (float) $data['price'] < 0)) return $this->json(['error' => 'Price cannot be negative.'], 422);
+        $result = (new FarmProductService())->updateInventory(
+            $productId,
+            isset($data['stock']) ? (int) $data['stock'] : null,
+            isset($data['price']) ? (float) $data['price'] : null,
+        );
+        return $this->json($result, $result['ok'] ? 200 : 422);
+    }
+
+    public function updateProductDetails(string $productId)
+    {
+        $data = $this->request->getJSON(true) ?? [];
+        if (! $this->validateData($data, ['description' => 'required|max_length[500]'])) return $this->json(['error' => implode(' ', $this->validator->getErrors())], 422);
+        $image = $data['image'] ?? null;
+        if ($image !== null) {
+            $image = trim((string) $image);
+            if ($image !== '' && ! filter_var($image, FILTER_VALIDATE_URL) && ! preg_match('#^/[\w\-./]+\.(?:png|jpe?g|gif|webp|svg)$#i', $image)) return $this->json(['error' => 'Image must be a URL or a local image path.'], 422);
+        }
+        if ($image === '') $image = null;
+        $result = (new FarmProductService())->updateDetails($productId, (string) $data['description'], $image);
+        return $this->json($result, $result['ok'] ? 200 : 422);
+    }
+
+    public function archiveProduct(string $productId)
+    {
+        $data = $this->request->getJSON(true) ?? [];
+        if (! is_bool($data['archived'] ?? null)) return $this->json(['error' => 'Archive status must be true or false.'], 422);
+        $result = (new FarmProductService())->archive($productId, $data['archived']);
         return $this->json($result, $result['ok'] ? 200 : 422);
     }
 
     public function placeOrder()
     {
         $data = $this->request->getJSON(true) ?? [];
-        if (! $this->validateData($data, ['product_id' => 'required|alpha_dash|max_length[40]', 'quantity' => 'required|is_natural_no_zero|less_than_equal_to[500]', 'type' => 'required|in_list[order,reservation]'])) return $this->json(['error' => implode(' ', $this->validator->getErrors())], 422);
-        $result = (new FarmProductService())->placeOrder($data['product_id'], (int) $data['quantity'], $data['type'], (string) session('userId'));
+        if (! $this->validateData($data, ['product_id' => 'required|alpha_dash|max_length[40]', 'quantity' => 'required|is_natural_no_zero|less_than_equal_to[500]', 'type' => 'required|in_list[order,reservation]', 'payment_method' => 'required|in_list[GCash,Maya,Cash]'])) return $this->json(['error' => implode(' ', $this->validator->getErrors())], 422);
+        $reference = trim((string) ($data['payment_reference'] ?? ''));
+        $method = $data['payment_method'];
+        if ($method !== 'Cash' && $reference === '') return $this->json(['error' => 'Enter the payment reference number from your ' . $method . ' payment.'], 422);
+        $account = trim((string) ($data['payment_account'] ?? ''));
+        $result = (new FarmProductService())->placeOrder($data['product_id'], (int) $data['quantity'], $data['type'], (string) session('userId'), $method, $reference !== '' ? $reference : null, ($data['payment_proof'] ?? null) !== null ? (string) $data['payment_proof'] : null, $account !== '' ? $account : null);
         return $this->json($result, $result['ok'] ? 201 : 422);
+    }
+
+    public function orderPayment(string $orderId)
+    {
+        $data = $this->request->getJSON(true) ?? [];
+        if (! $this->validateData($data, ['method' => 'required|in_list[GCash,Maya,Cash]', 'reference' => 'required|max_length[60]'])) return $this->json(['error' => implode(' ', $this->validator->getErrors())], 422);
+        $result = (new FarmProductService())->addPayment($orderId, $data['method'], trim((string) $data['reference']), isset($data['proof']) ? (string) $data['proof'] : null, (string) session('userId'), session('role') !== 'resident');
+        return $this->json($result, $result['ok'] ? 200 : 422);
     }
 
     public function orderStatus(string $orderId)
     {
         $data = $this->request->getJSON(true) ?? [];
         if (! $this->validateData($data, ['status' => 'required|max_length[30]'])) return $this->json(['error' => implode(' ', $this->validator->getErrors())], 422);
-        $result = (new FarmProductService())->updateOrder($orderId, $data['status']);
+        $result = (new FarmProductService())->updateOrder($orderId, $data['status'], (string) session('userId'), session('role') !== 'resident');
         return $this->json($result, $result['ok'] ? 200 : 422);
     }
 
@@ -147,8 +185,9 @@ final class Api extends BaseController
     public function createUser()
     {
         $data = $this->request->getJSON(true) ?? [];
-        if (! $this->validateData($data, ['name' => 'required|min_length[2]|max_length[80]', 'username' => 'required|alpha_numeric|min_length[3]|max_length[30]', 'password' => 'required|min_length[8]|max_length[100]', 'role' => 'required|in_list[admin,personnel,resident]', 'department' => 'required|max_length[50]'])) return $this->json(['error' => implode(' ', $this->validator->getErrors())], 422);
-        $result = (new UserService())->create(trim($data['username']), trim($data['name']), $data['password'], $data['role'], trim($data['department']));
+        if (! $this->validateData($data, ['name' => 'required|min_length[2]|max_length[80]', 'username' => 'required|alpha_numeric|min_length[3]|max_length[30]', 'password' => 'required|min_length[8]|max_length[100]'])) return $this->json(['error' => implode(' ', $this->validator->getErrors())], 422);
+        $role = 'personnel';
+        $result = (new UserService())->create(trim($data['username']), trim($data['name']), $data['password'], $role);
         return $this->json($result, $result['ok'] ? 201 : 409);
     }
 
@@ -157,14 +196,6 @@ final class Api extends BaseController
         $data = $this->request->getJSON(true) ?? [];
         if (! is_bool($data['active'] ?? null)) return $this->json(['error' => 'Account status must be true or false.'], 422);
         $result = (new UserService())->setActive($id, $data['active']);
-        return $this->json($result, $result['ok'] ? 200 : 422);
-    }
-
-    public function userRole(string $id)
-    {
-        $data = $this->request->getJSON(true) ?? [];
-        if (! $this->validateData($data, ['role' => 'required|in_list[admin,personnel,resident]', 'department' => 'required|max_length[50]'])) return $this->json(['error' => implode(' ', $this->validator->getErrors())], 422);
-        $result = (new UserService())->setRole($id, $data['role'], trim($data['department']));
         return $this->json($result, $result['ok'] ? 200 : 422);
     }
 }

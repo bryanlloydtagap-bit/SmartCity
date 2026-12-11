@@ -1,4 +1,24 @@
 <?= $this->extend('layouts/portal') ?><?= $this->section('content') ?>
-<div class="page-heading"><div><div class="eyebrow">CUSTOMER REQUESTS</div><h1>Orders & reservations</h1><p>Monitor customer orders and reservations. Farmer/Staff handle status updates.</p></div><span class="pill pill-neutral"><?= count(array_filter($orders, static fn ($order) => ! in_array($order['status'], ['Completed', 'Cancelled'], true))) ?> open</span></div>
-<section class="panel"><div class="table-responsive"><table class="table data-table"><thead><tr><th>Reference</th><th>Customer</th><th>Produce</th><th>Qty</th><th>Type</th><th>Total</th><th>Status</th></tr></thead><tbody><?php foreach ($orders as $order): ?><tr><td><b><?= esc($order['reference']) ?></b><small class="d-block text-muted"><?= esc(date('M j, g:i a', strtotime($order['placed_at']))) ?></small></td><td><?= esc($order['customer_name']) ?></td><td><?= esc($order['product_name']) ?></td><td><?= (int) $order['quantity'] ?> <?= esc($order['unit']) ?></td><td><?= esc(ucfirst($order['type'])) ?></td><td>₱<?= esc(number_format((float) $order['total'], 2)) ?></td><td><span class="status-badge <?= esc(strtolower(str_replace(' ', '-', $order['status']))) ?>"><?= esc($order['status']) ?></span></td></tr><?php endforeach ?></tbody></table></div><?php if ($orders === []): ?><div class="empty-state">No orders or reservations yet.</div><?php endif ?></section>
+<?php
+$ordersList = array_values(array_filter($orders, static fn ($order): bool => $order['type'] === 'order'));
+$reservationsList = array_values(array_filter($orders, static fn ($order): bool => $order['type'] === 'reservation'));
+$orderRow = static function (array $order): string {
+    $references = array_filter(array_map(static fn ($payment) => $payment['reference'] ?? null, $order['payments'] ?? []));
+    $refs = $references === [] ? '—' : implode(', ', array_map('strval', $references));
+    return '<tr><td><b>' . esc($order['reference']) . '</b><small class="d-block text-muted">' . esc(date('M j, g:i a', strtotime($order['placed_at']))) . '</small></td><td>' . esc($order['customer_name']) . '</td><td>' . esc($order['product_name']) . '</td><td>' . (int) $order['quantity'] . ' ' . esc($order['unit']) . '</td><td>₱' . esc(number_format((float) $order['total'], 2)) . '</td><td><span class="status-badge ' . esc(strtolower(str_replace(' ', '-', $order['status']))) . '">' . esc($order['status']) . '</span></td><td class="text-muted small">' . esc($refs) . '</td></tr>';
+};
+?>
+<div class="page-heading"><div><div class="eyebrow">CUSTOMER REQUESTS</div><h1>Orders &amp; reservations</h1><p>Monitor customer orders and reservations. Farmer/Staff handle status updates.</p></div><span class="pill pill-neutral"><?= count(array_filter($orders, static fn ($order) => ! in_array($order['status'], ['Completed', 'Cancelled'], true))) ?> open</span></div>
+<ul class="nav nav-tabs orders-tabs" role="tablist">
+<li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-orders" type="button" role="tab" aria-selected="true">Orders <span class="pill pill-neutral ms-1"><?= count($ordersList) ?></span></button></li>
+<li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-reservations" type="button" role="tab" aria-selected="false">Reservations <span class="pill pill-neutral ms-1"><?= count($reservationsList) ?></span></button></li>
+</ul>
+<div class="tab-content pt-3">
+<div class="tab-pane fade show active" id="tab-orders" role="tabpanel">
+<section class="panel"><div class="table-responsive"><table class="table data-table"><thead><tr><th>Reference</th><th>Customer</th><th>Produce</th><th>Qty</th><th>Total</th><th>Status</th><th>Payment references</th></tr></thead><tbody><?php foreach ($ordersList as $order) echo $orderRow($order) ?></tbody></table></div><?php if ($ordersList === []): ?><div class="empty-state">No orders yet.</div><?php endif ?></section>
+</div>
+<div class="tab-pane fade" id="tab-reservations" role="tabpanel">
+<section class="panel"><div class="table-responsive"><table class="table data-table"><thead><tr><th>Reference</th><th>Customer</th><th>Produce</th><th>Qty</th><th>Total</th><th>Status</th><th>Payment references</th></tr></thead><tbody><?php foreach ($reservationsList as $order) echo $orderRow($order) ?></tbody></table></div><?php if ($reservationsList === []): ?><div class="empty-state">No reservations yet.</div><?php endif ?></section>
+</div>
+</div>
 <?= $this->endSection() ?>

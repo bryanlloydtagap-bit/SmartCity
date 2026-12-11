@@ -60,13 +60,15 @@ final class Pages extends BaseController
 
     public function users()
     {
-        return view('admin/users', ['users' => (new UserService())->all()]);
+        $users = (new UserService())->all();
+        $staff = array_filter($users, static fn ($u): bool => $u['role'] !== 'resident');
+        $customers = array_filter($users, static fn ($u): bool => $u['role'] === 'resident');
+        return view('admin/users', ['staff' => $staff, 'customers' => $customers]);
     }
 
     public function reports()
     {
-        $state = (new SimulationService())->state(); unset($state['users']);
-        return redirect()->to('/harvesting-reports');
+        return redirect()->to('/monthly-report');
     }
 
     public function settings()

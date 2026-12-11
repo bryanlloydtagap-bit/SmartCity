@@ -61,6 +61,23 @@ final class JsonStateStore implements StateStore
                 $state['harvests'] ??= [];
                 $state['orders'] ??= [];
                 $state['subscriptions'] ??= [];
+                foreach ($state['products'] as &$product) {
+                    $product['image'] ??= null;
+                    $product['description'] ??= '';
+                    if (! isset($product['price_history']) || ! is_array($product['price_history']) || $product['price_history'] === []) {
+                        $product['price_history'] = [['price' => (float) ($product['price'] ?? 0), 'date' => date('Y-m-d')]];
+                    }
+                    $product['archived_at'] ??= null;
+                }
+                unset($product);
+                foreach ($state['orders'] as &$order) {
+                    $order['payments'] ??= [];
+                    $order['cancelled_by'] ??= null;
+                    $order['cancelled_by_name'] ??= null;
+                    $order['cancelled_role'] ??= null;
+                    $order['cancelled_at'] ??= null;
+                }
+                unset($order);
                 foreach ($state['users'] as &$user) {
                     if (($user['username'] === 'admin') && ($user['name'] === 'City Administrator')) $user['name'] = 'Farm Manager';
                     if (($user['username'] === 'staff') && ($user['name'] === 'Sanitation Officer')) $user['name'] = 'Farmer/Staff';
@@ -135,7 +152,16 @@ final class JsonStateStore implements StateStore
             ['id' => 'lettuce', 'name' => 'Lettuce', 'unit' => 'kg', 'price' => 6.00, 'stock' => 4],
         ];
         $products = [];
-        foreach ($items as $item) $products[$item['id']] = $item + ['reserved' => 0, 'active' => true];
+        foreach ($items as $item) {
+            $products[$item['id']] = $item + [
+                'reserved' => 0,
+                'active' => true,
+                'image' => null,
+                'description' => 'Freshly harvested ' . strtolower($item['name']) . ' from the city farm.',
+                'price_history' => [['price' => $item['price'], 'date' => date('Y-m-d')]],
+                'archived_at' => null,
+            ];
+        }
         return $products;
     }
 

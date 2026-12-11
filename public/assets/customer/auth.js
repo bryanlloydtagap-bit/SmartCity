@@ -15,8 +15,28 @@
       document.getElementById('password').focus();
     });
   });
-  form.addEventListener('submit', function () {           // prevents double-submits and shows progress
-    var b = form.querySelector('.submit'); if (b.disabled) return;
+  form.addEventListener('submit', function (event) {      // requires both fields before submitting
+    var b = form.querySelector('.submit');
+    if (b.disabled) { event.preventDefault(); return; }
+    var username = document.getElementById('username').value.trim();
+    var password = document.getElementById('password').value.trim();
+    if (!username || !password) {
+      event.preventDefault();
+      var alert = document.querySelector('.alert');
+      if (!alert) {
+        alert = document.createElement('div');
+        alert.className = 'alert';
+        alert.setAttribute('role', 'alert');
+        var icon = document.createElement('span'); icon.textContent = '⚠';
+        var text = document.createElement('span'); text.textContent = 'Please enter both your username and password.';
+        alert.appendChild(icon); alert.appendChild(text);
+        form.insertAdjacentElement('beforebegin', alert);
+      } else {
+        alert.querySelector('span:last-child').textContent = 'Please enter both your username and password.';
+      }
+      alert.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return;
+    }
     window.setTimeout(function () { b.disabled = true; }, 0);
   });
 })();

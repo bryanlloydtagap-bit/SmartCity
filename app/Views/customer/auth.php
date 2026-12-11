@@ -37,7 +37,7 @@
         <div class="alert" role="alert"><span>⚠</span><span><?= esc($error) ?></span></div>
       <?php endif ?>
 
-      <form method="post" action="<?= $isLogin ? '/login' : '/register' ?>" id="auth-form" novalidate>
+      <form method="post" action="<?= $isLogin ? '/login' : '/register' ?>" id="auth-form">
         <?= csrf_field() ?>
 
         <?php if (! $isLogin): ?>

@@ -207,13 +207,29 @@
   };
 
   const users = () => {
-    const create = one('#create-user-form');
-    if (create) create.addEventListener('submit', async event => { event.preventDefault(); const message=one('#user-form-message'); try { await api('/api/users', {name:one('#new-name').value.trim(),username:one('#new-username').value.trim(),password:one('#new-password').value,role:one('#new-role').value,department:one('#new-department').value}); toast('Account created.'); window.location.reload(); } catch (error) { showError(message,error.message); } });
-    const table = one('#users-table');
-    if (table) table.addEventListener('click', async event => {
-      const roleButton=event.target.closest('[data-user-role]'); const activeButton=event.target.closest('[data-user-active]');
-      if (roleButton) { const row=roleButton.closest('[data-user-id]'); try { await api('/api/users/'+encodeURIComponent(row.dataset.userId)+'/role',{role:one('.user-role',row).value,department:one('.user-department',row).value}); toast('User permissions updated.'); window.location.reload(); } catch(error){toast(error.message);} }
-      if (activeButton) { const active=activeButton.dataset.active==='true'; if (!window.confirm((active?'Activate':'Deactivate')+' this account?')) return; try { await api('/api/users/'+encodeURIComponent(activeButton.dataset.userActive)+'/status',{active}); toast('Account status updated.'); window.location.reload(); } catch(error){toast(error.message);} }
+    const create = one('#create-user-modal');
+    if (create) {
+      const submit = one('#create-user-submit', create);
+      const run = async () => {
+        const message=one('#user-form-message', create);
+        if (!one('#create-user-form', create).reportValidity()) return;
+        submit.disabled = true;
+        try {
+          await api('/api/users', {name:one('#new-name', create).value.trim(),username:one('#new-username', create).value.trim(),password:one('#new-password', create).value});
+          toast('Staff account created.');
+          window.location.reload();
+        } catch (error) { showError(message,error.message); submit.disabled = false; }
+      };
+      submit?.addEventListener('click', run);
+      one('#create-user-form', create)?.addEventListener('submit', event => { event.preventDefault(); run(); });
+    }
+    document.addEventListener('click', async event => {
+      const activeButton=event.target.closest('[data-user-active]');
+      if (!activeButton) return;
+      const active=activeButton.dataset.active==='true';
+      if (!window.confirm((active?'Activate':'Deactivate')+' this account?')) return;
+      try { await api('/api/users/'+encodeURIComponent(activeButton.dataset.userActive)+'/status',{active}); toast('Account status updated.'); window.location.reload(); }
+      catch(error){toast(error.message);}
     });
     const search=one('#user-search'); if (search) search.addEventListener('input',()=>all('[data-user-row]').forEach(row=>row.hidden=!row.dataset.userRow.includes(search.value.toLowerCase())));
   };

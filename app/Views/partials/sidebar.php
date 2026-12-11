@@ -23,7 +23,7 @@
         <?php if (session('role') === 'admin'): ?>
             <div class="nav-label">FARM ACTIVITY</div>
             <a href="/users"><span>♙</span>User management</a>
-            <a href="/harvesting-reports"><span>▤</span>Monthly harvest reports</a>
+            <a href="/monthly-report"><span>▤</span>Monthly report</a>
             <a href="/settings"><span>⚙</span>Settings</a>
         <?php endif ?>
     </nav>

@@ -33,22 +33,18 @@ final class UserService
 
     public function registerResident(string $username, string $name, string $password): array
     {
-        return $this->create($username, $name, $password, 'resident', 'Community');
+        return $this->create($username, $name, $password, 'resident');
     }
 
-    public function create(string $username, string $name, string $password, string $role, string $department): array
+    public function create(string $username, string $name, string $password, string $role): array
     {
         if (! in_array($role, ['admin', 'personnel', 'resident'], true)) return ['ok' => false, 'error' => 'Choose a valid role.'];
-        return $this->store->transact(static function (array &$state) use ($username, $name, $password, $role, $department): array {
+        return $this->store->transact(static function (array &$state) use ($username, $name, $password, $role): array {
             foreach ($state['users'] as $existing) if (strcasecmp($existing['username'], $username) === 0) return ['ok' => false, 'error' => 'That username is already in use.'];
             $id = 'user-' . bin2hex(random_bytes(5));
-            $state['users'][$id] = ['id' => $id, 'username' => $username, 'name' => $name, 'role' => $role, 'department' => $department, 'active' => true, 'password' => password_hash($password, PASSWORD_DEFAULT)];
-            if ($role === 'personnel' && $department === 'Farm Waste') {
-                foreach ($state['waste']['bins'] as &$bin) if ($bin['assigned_to'] === null && ! in_array($bin['status'], ['Clear', 'Collected'], true)) $bin['assigned_to'] = $id;
-                unset($bin);
-            }
+            $state['users'][$id] = ['id' => $id, 'username' => $username, 'name' => $name, 'role' => $role, 'department' => $role === 'personnel' ? 'Farm Staff' : 'Community', 'active' => true, 'password' => password_hash($password, PASSWORD_DEFAULT)];
             StateEvents::activity($state, 'Account created for ' . $username . '.', 'users');
-            return ['ok' => true, 'user' => ['id' => $id, 'username' => $username, 'name' => $name, 'role' => $role, 'department' => $department, 'active' => true]];
+            return ['ok' => true, 'user' => ['id' => $id, 'username' => $username, 'name' => $name, 'role' => $role, 'active' => true]];
         });
     }
 
@@ -60,29 +56,7 @@ final class UserService
             $state['users'][$id]['active'] = $active;
             foreach ($state['waste']['bins'] as &$bin) if ($bin['assigned_to'] === $id && ! $active) $bin['assigned_to'] = null;
             unset($bin);
-            if ($active && $state['users'][$id]['role'] === 'personnel' && $state['users'][$id]['department'] === 'Farm Waste') {
-                foreach ($state['waste']['bins'] as &$bin) if ($bin['assigned_to'] === null && ! in_array($bin['status'], ['Clear', 'Collected'], true)) $bin['assigned_to'] = $id;
-                unset($bin);
-            }
             StateEvents::activity($state, 'Account ' . $state['users'][$id]['username'] . ($active ? ' activated.' : ' deactivated.'), 'users');
-            return ['ok' => true];
-        });
-    }
-
-    public function setRole(string $id, string $role, string $department): array
-    {
-        if (! in_array($role, ['admin', 'personnel', 'resident'], true)) return ['ok' => false, 'error' => 'Choose a valid role.'];
-        return $this->store->transact(static function (array &$state) use ($id, $role, $department): array {
-            if (! isset($state['users'][$id])) return ['ok' => false, 'error' => 'User not found.'];
-            if ($state['users'][$id]['role'] === 'admin' && $role !== 'admin' && count(array_filter($state['users'], static fn ($user): bool => $user['role'] === 'admin' && $user['active'])) <= 1) return ['ok' => false, 'error' => 'At least one active administrator is required.'];
-            $state['users'][$id]['role'] = $role; $state['users'][$id]['department'] = $department;
-            foreach ($state['waste']['bins'] as &$bin) if ($bin['assigned_to'] === $id && ($role !== 'personnel' || $department !== 'Farm Waste')) $bin['assigned_to'] = null;
-            unset($bin);
-            if ($role === 'personnel' && $department === 'Farm Waste') {
-                foreach ($state['waste']['bins'] as &$bin) if ($bin['assigned_to'] === null && ! in_array($bin['status'], ['Clear', 'Collected'], true)) $bin['assigned_to'] = $id;
-                unset($bin);
-            }
-            StateEvents::activity($state, 'Permissions updated for ' . $state['users'][$id]['username'] . '.', 'users');
             return ['ok' => true];
         });
     }

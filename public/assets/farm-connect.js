@@ -13,15 +13,74 @@
   const toast = text => { const area = one('#toast-area'); if (!area) return; const node = document.createElement('div'); node.className = 'app-toast'; node.textContent = text; area.append(node); setTimeout(() => node.remove(), 3500); };
 
   const catalog = () => {
-    all('.product-order-form').forEach(form => form.addEventListener('submit', async event => {
-      event.preventDefault(); const product = form.dataset.product;
-      try { const result = await request('/api/orders', { product_id: product, quantity: Number(one('input[type="number"]', form).value), type: one('.order-type', form).value });
-        message('Request ' + result.order.reference + ' submitted. Check My Orders for updates.', '#catalog-message'); toast('Order or reservation submitted.'); form.reset();
-      } catch (error) { message(error.message, '#catalog-message'); }
-    }));
+    const modal = one('#order-modal');
+    if (modal) {
+      modal.addEventListener('show.bs.modal', event => {
+        const btn = event.relatedTarget;
+        one('#order-form').dataset.product = btn.dataset.product;
+        one('#order-title').textContent = 'Order ' + btn.dataset.name;
+        one('#order-qty').max = btn.dataset.available;
+        message('', '#order-message');
+      });
+      const updatePaymentFields = () => {
+        const method = one('#order-method').value;
+        const label = one('#order-account-label');
+        const group = one('#order-account-group');
+        const refGroup = one('#order-ref').closest('.mb-3');
+        const proofGroup = one('#order-proof').closest('.mb-3');
+        if (method === 'Cash') {
+          if (group) group.style.display = 'none';
+          if (refGroup) refGroup.style.display = 'none';
+          if (proofGroup) proofGroup.style.display = 'none';
+        } else {
+          if (group) group.style.display = 'block';
+          if (refGroup) refGroup.style.display = 'block';
+          if (proofGroup) proofGroup.style.display = 'block';
+          if (label) label.textContent = method + ' Mobile Number';
+        }
+      };
+      const methodSelect = one('#order-method');
+      if (methodSelect) {
+        methodSelect.addEventListener('change', updatePaymentFields);
+        updatePaymentFields();
+      }
+      one('#order-submit').addEventListener('click', async () => {
+        const form = one('#order-form'); const product = form.dataset.product;
+        const qty = Number(one('#order-qty').value);
+        const type = one('#order-type').value;
+        const method = one('#order-method').value;
+        const accountNumber = one('#order-account-number')?.value.trim() || '';
+        const ref = one('#order-ref').value.trim();
+        const proofInput = one('#order-proof');
+        let proof = null;
+        if (proofInput && proofInput.files && proofInput.files[0]) {
+          if (proofInput.files[0].size > 4 * 1024 * 1024) { message('Proof of payment must be under 4 MB.', '#order-message'); return; }
+          proof = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = e => resolve(e.target.result);
+            reader.readAsDataURL(proofInput.files[0]);
+          });
+        }
+        if (method !== 'Cash' && !accountNumber) { message('Enter your ' + method + ' mobile number.', '#order-message'); return; }
+        if (method !== 'Cash' && !ref) { message('Enter payment reference.', '#order-message'); return; }
+        if (method !== 'Cash' && !proof) { message('Attach screenshot or proof of payment.', '#order-message'); return; }
+        try {
+          await request('/api/orders', { product_id: product, quantity: qty, type, payment_method: method, payment_reference: ref || null, payment_proof: proof || null, payment_account: accountNumber || null });
+          toast('Request submitted.'); location.reload();
+        } catch (e) { message(e.message, '#order-message'); }
+      });
+    }
+    all('[data-watch]').forEach(button => button.classList.toggle('watching', button.dataset.enabled === 'false'));
     all('[data-watch]').forEach(button => button.addEventListener('click', async () => {
       const enabled = button.dataset.enabled === 'true';
-      try { await request('/api/subscriptions', { product_id: button.dataset.watch, enabled }); button.dataset.enabled = String(!enabled); button.textContent = enabled ? 'Stop availability alerts' : 'Notify me when available'; toast(enabled ? 'Availability alert enabled.' : 'Availability alert removed.'); }
+      const label = button.getAttribute('title') || '';
+      try { await request('/api/subscriptions', { product_id: button.dataset.watch, enabled }); button.dataset.enabled = String(!enabled);
+        const next = enabled ? 'Stop availability alerts' : 'Notify me when available';
+        button.setAttribute('title', next); button.setAttribute('aria-label', next);
+        button.classList.toggle('watching', enabled);
+        toast(enabled ? 'Availability alert enabled.' : 'Availability alert removed.');
+        if (label) { /* keep icon-only button unchanged visually */ }
+      }
       catch (error) { message(error.message, '#catalog-message'); }
     }));
   };
@@ -31,17 +90,68 @@
     if (scan) scan.addEventListener('click', async () => { scan.disabled = true; try { await request('/api/crop/scan'); toast('Sample harvest estimates refreshed.'); location.reload(); } catch (error) { message(error.message, '#harvest-message'); scan.disabled = false; } });
     all('.harvest-form').forEach(form => form.addEventListener('submit', async event => {
       event.preventDefault(); const input = one('input[type="number"]', form); const quantity = Number(input.value);
+      if (! Number.isInteger(quantity) || quantity < 1) { message('Enter a specific number of kilograms to harvest.', '#harvest-message'); return; }
       if (quantity > Number(form.dataset.ready)) { message('Enter a quantity at or below the ready estimate.', '#harvest-message'); return; }
-      try { await request('/api/harvests', { product_id: form.dataset.product, quantity }); message('Harvest confirmed. Inventory and monthly staff records have been updated.', '#harvest-message'); toast('Harvest recorded.'); location.reload(); }
+      try { await request('/api/harvests', { product_id: form.dataset.product, quantity }); message('Harvest confirmed. Inventory and monthly staff records have been updated.', '#harvest-message'); toast(quantity + ' kg harvest recorded.'); location.reload(); }
       catch (error) { message(error.message, '#harvest-message'); }
     }));
   };
 
-  const inventory = () => all('[data-inventory-save]').forEach(button => button.addEventListener('click', async () => {
-    const row = button.closest('[data-inventory-row]'); button.disabled = true;
-    try { await request('/api/inventory/' + encodeURIComponent(button.dataset.inventorySave), { stock: Number(one('.inventory-stock', row).value), price: Number(one('.inventory-price', row).value), active: one('.inventory-active', row).value === 'true' }); toast('Inventory saved.'); location.reload(); }
-    catch (error) { message(error.message, '#inventory-message'); button.disabled = false; }
-  }));
+  const inventory = () => {
+    const modalProduct = (id) => all('[data-inventory-row]').map(row => row.dataset.inventoryRow).includes(id) ? id : null;
+    const productData = window.__inventoryProducts || {};
+    const get = (id) => productData[id] || {};
+
+    // View / update image + description
+    const viewModal = one('#product-view-modal');
+    if (viewModal) {
+      let currentId = null;
+      viewModal.addEventListener('show.bs.modal', event => {
+        currentId = event.relatedTarget?.dataset.productView || null;
+        const product = get(currentId);
+        one('#product-view-name').value = product.name || '';
+        one('#product-view-description').value = product.description || '';
+        one('#product-view-image-url').value = product.image || '';
+        one('#product-view-image').src = product.image || '/assets/images/vegetable-blank.svg';
+        message('', '#product-view-message');
+      });
+      one('#product-view-save').addEventListener('click', async () => {
+        const saveButton = one('#product-view-save'); saveButton.disabled = true;
+        try {
+          await request('/api/products/' + encodeURIComponent(currentId) + '/details', { description: one('#product-view-description').value, image: one('#product-view-image-url').value.trim() || null });
+          toast('Item details saved.'); location.reload();
+        } catch (error) { message(error.message, '#product-view-message'); saveButton.disabled = false; }
+      });
+      one('#product-view-image-url').addEventListener('change', event => { one('#product-view-image').src = event.target.value.trim() || '/assets/images/vegetable-blank.svg'; });
+    }
+
+    // Price history
+    const historyModal = one('#price-history-modal');
+    if (historyModal) historyModal.addEventListener('show.bs.modal', event => {
+      const product = get(event.relatedTarget?.dataset.productHistory || '');
+      const body = one('#price-history-body');
+      body.innerHTML = (product.price_history || []).slice().reverse().map(entry => '<tr><td>' + String(entry.date || '—') + '</td><td>₱' + Number(entry.price || 0).toFixed(2) + '</td></tr>').join('') || '<tr><td colspan="2">No price changes recorded.</td></tr>';
+      one('#price-history-title').textContent = 'Price history — ' + (product.name || 'item');
+    });
+
+    // Archive / restore with confirmation popup
+    const confirmModalElement = one('#archive-confirm-modal');
+    if (confirmModalElement) {
+      let pendingId = null, pendingArchived = false;
+      confirmModalElement.addEventListener('show.bs.modal', event => {
+        const button = event.relatedTarget;
+        pendingId = button?.dataset.productArchive || null;
+        pendingArchived = button?.dataset.archive === 'true';
+        one('#archive-confirm-text').textContent = (pendingArchived ? 'Archive ' : 'Restore ') + (button?.dataset.productName || 'this item') + '?';
+        one('#archive-confirm-yes').textContent = pendingArchived ? 'Archive' : 'Restore';
+      });
+      one('#archive-confirm-yes').addEventListener('click', async () => {
+        try { await request('/api/products/' + encodeURIComponent(pendingId) + '/archive', { archived: pendingArchived }); toast(pendingArchived ? 'Item archived.' : 'Item restored.'); location.reload(); }
+        catch (error) { message(error.message, '#inventory-message'); }
+      });
+    }
+    return modalProduct;
+  };
 
   const orders = () => all('.order-status').forEach(select => select.addEventListener('change', async () => {
     select.disabled = true;
