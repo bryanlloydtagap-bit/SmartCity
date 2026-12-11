@@ -130,17 +130,36 @@
     });
     const assignModal = one('#assign-waste-modal');
     if (assignModal) {
+      const rebuildAssignList = () => {
+        const list = one('#assign-staff-list');
+        if (!list) return;
+        const staff = JSON.parse(localStorage.getItem('farmconnect:staff') || '[]').filter(u => u.role === 'personnel' && u.active);
+        if (staff.length === 0) { list.innerHTML = '<div class="empty-state">No staff accounts available.</div>'; return; }
+        list.innerHTML = staff.map(u => '<button type="button" class="staff-pick" data-staff-id="' + escapeHtml(u.id) + '"><span class="staff-avatar">' + escapeHtml(String(u.name || '?')[0].toUpperCase()) + '</span><span class="staff-pick-info"><b>' + escapeHtml(u.name) + '</b><small>' + escapeHtml(u.department) + ' · @' + escapeHtml(u.username) + '</small></span><span class="staff-pick-check">✓</span></button>').join('');
+      };
+      let selectedStaffId = '';
+      const selectAssignedStaff = staffId => {
+        selectedStaffId = staffId || '';
+        const hidden = one('#assign-staff-id'); if (hidden) hidden.value = selectedStaffId;
+        all('.staff-pick', one('#assign-staff-list')).forEach(btn => btn.classList.toggle('is-selected', btn.dataset.staffId === selectedStaffId));
+      };
+      assignModal.addEventListener('click', event => {
+        const pick = event.target.closest('[data-staff-id]');
+        if (pick) selectAssignedStaff(pick.dataset.staffId);
+      });
       assignModal.addEventListener('show.bs.modal', event => {
         const btn = event.relatedTarget;
         if (!btn) return;
         if (one('#assign-bin-id')) one('#assign-bin-id').value = btn.dataset.binId || '';
-        if (one('#assign-bin-name')) one('#assign-bin-name').value = btn.dataset.binName || '';
-        if (one('#assign-staff-select')) one('#assign-staff-select').value = btn.dataset.currentAssignee || '';
+        const title = one('#assign-waste-title'); if (title) title.textContent = btn.dataset.binName || 'Assign Staff Member';
+        rebuildAssignList();
+        selectAssignedStaff(btn.dataset.currentAssignee || '');
         showError('#assign-waste-message', '');
       });
+      window.addEventListener('storage', rebuildAssignList);
       one('#save-waste-assign')?.addEventListener('click', async () => {
         const binId = one('#assign-bin-id')?.value;
-        const staffId = one('#assign-staff-select')?.value || null;
+        const staffId = selectedStaffId || null;
         if (!binId) return;
         try {
           await api('/api/waste/' + encodeURIComponent(binId) + '/assign', { user_id: staffId });

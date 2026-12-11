@@ -1,0 +1,22 @@
+[Fri Dec 11 20:29:16 2026] PHP 8.2.12 Development Server (http://127.0.0.1:8084) started
+[Fri Dec 11 20:29:18 2026] 127.0.0.1:64049 Accepted
+[Fri Dec 11 20:29:19 2026] 127.0.0.1:64049 [200]: GET /login
+[Fri Dec 11 20:29:19 2026] 127.0.0.1:64049 Closing
+[Fri Dec 11 20:30:00 2026] 127.0.0.1:57456 Accepted
+[Fri Dec 11 20:30:01 2026] 127.0.0.1:57456 [200]: GET /login
+[Fri Dec 11 20:30:01 2026] 127.0.0.1:57456 Closing
+[Fri Dec 11 20:30:01 2026] 127.0.0.1:57457 Accepted
+[Fri Dec 11 20:30:01 2026] 127.0.0.1:57457 [303]: POST /login
+[Fri Dec 11 20:30:01 2026] 127.0.0.1:57457 Closing
+[Fri Dec 11 20:31:18 2026] 127.0.0.1:49403 Accepted
+[Fri Dec 11 20:31:18 2026] 127.0.0.1:49403 [200]: GET /facilities/farm-waste
+[Fri Dec 11 20:31:18 2026] 127.0.0.1:49403 Closing
+[Fri Dec 11 20:31:48 2026] 127.0.0.1:61925 Accepted
+[Fri Dec 11 20:31:48 2026] 127.0.0.1:61925 [200]: GET /assets/admin/admin.js
+[Fri Dec 11 20:31:48 2026] 127.0.0.1:61925 Closing
+[Fri Dec 11 20:31:48 2026] 127.0.0.1:61926 Accepted
+[Fri Dec 11 20:31:48 2026] 127.0.0.1:61926 [200]: GET /assets/admin/admin.js
+[Fri Dec 11 20:31:48 2026] 127.0.0.1:61926 Closing
+[Fri Dec 11 20:31:48 2026] 127.0.0.1:61927 Accepted
+[Fri Dec 11 20:31:48 2026] 127.0.0.1:61927 [200]: GET /assets/admin/admin.css
+[Fri Dec 11 20:31:48 2026] 127.0.0.1:61927 Closing

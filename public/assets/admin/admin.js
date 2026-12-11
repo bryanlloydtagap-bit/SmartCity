@@ -122,6 +122,8 @@
     const module = window.CITY_MODULE; let state = window.CITY_INITIAL || {};
     if (module === 'parking') renderAdminParking(state);
     renderFacilityChart(module, state);
+    // Seed staff data into localStorage for realtime dropdown sync
+    if (window.CITY_USERS) localStorage.setItem('farmconnect:staff', JSON.stringify(window.CITY_USERS));
     all('[data-value]').forEach(node => {
       const parts = node.dataset.value.split('.'); let value = state;
       parts.forEach(part => { value = value?.[part]; });
@@ -135,17 +137,37 @@
     });
     const assignModal = one('#assign-waste-modal');
     if (assignModal) {
+      const rebuildAssignList = () => {
+        const list = one('#assign-staff-list');
+        if (!list) return;
+        const staff = JSON.parse(localStorage.getItem('farmconnect:staff') || '[]').filter(u => u.role === 'personnel' && u.active);
+        if (staff.length === 0) { list.innerHTML = '<div class="empty-state">No staff accounts available.</div>'; return; }
+        list.innerHTML = staff.map(u => '<button type="button" class="staff-pick" data-staff-id="' + escapeHtml(u.id) + '"><span class="staff-avatar">' + escapeHtml(String(u.name || '?')[0].toUpperCase()) + '</span><span class="staff-pick-info"><b>' + escapeHtml(u.name) + '</b><small>' + escapeHtml(u.department) + ' · @' + escapeHtml(u.username) + '</small></span><span class="staff-pick-check">✓</span></button>').join('');
+      };
+      let selectedStaffId = '';
+      const selectAssignedStaff = staffId => {
+        selectedStaffId = staffId || '';
+        const hidden = one('#assign-staff-id'); if (hidden) hidden.value = selectedStaffId;
+        all('.staff-pick', one('#assign-staff-list')).forEach(btn => btn.classList.toggle('is-selected', btn.dataset.staffId === selectedStaffId));
+      };
+      assignModal.addEventListener('click', event => {
+        const pick = event.target.closest('[data-staff-id]');
+        if (pick) selectAssignedStaff(pick.dataset.staffId);
+      });
       assignModal.addEventListener('show.bs.modal', event => {
         const btn = event.relatedTarget;
         if (!btn) return;
         if (one('#assign-bin-id')) one('#assign-bin-id').value = btn.dataset.binId || '';
-        if (one('#assign-bin-name')) one('#assign-bin-name').value = btn.dataset.binName || '';
-        if (one('#assign-staff-select')) one('#assign-staff-select').value = btn.dataset.currentAssignee || '';
+        const title = one('#assign-waste-title'); if (title) title.textContent = btn.dataset.binName || 'Assign Staff Member';
+        rebuildAssignList();
+        selectAssignedStaff(btn.dataset.currentAssignee || '');
         showError('#assign-waste-message', '');
       });
+      // Also rebuild on storage changes from other tabs
+      window.addEventListener('storage', rebuildAssignList);
       one('#save-waste-assign')?.addEventListener('click', async () => {
         const binId = one('#assign-bin-id')?.value;
-        const staffId = one('#assign-staff-select')?.value || null;
+        const staffId = selectedStaffId || null;
         if (!binId) return;
         try {
           await api('/api/waste/' + encodeURIComponent(binId) + '/assign', { user_id: staffId });
@@ -228,8 +250,12 @@
         if (!one('#create-user-form', create).reportValidity()) return;
         submit.disabled = true;
         try {
-          await api('/api/users', {name:one('#new-name', create).value.trim(),username:one('#new-username', create).value.trim(),password:one('#new-password', create).value});
+          const result = await api('/api/users', {name:one('#new-name', create).value.trim(),username:one('#new-username', create).value.trim(),password:one('#new-password', create).value});
           toast('Staff account created.');
+          // Save newly created staff to localStorage for realtime assign dropdown sync
+          const stored = JSON.parse(localStorage.getItem('farmconnect:staff') || '[]');
+          const newStaff = { ...result.user, department: result.user.department || (result.user.role === 'personnel' ? 'Farm Staff' : 'Community') };
+          localStorage.setItem('farmconnect:staff', JSON.stringify([...stored, newStaff]));
           window.location.reload();
         } catch (error) { showError(message,error.message); submit.disabled = false; }
       };
@@ -241,7 +267,11 @@
       if (!activeButton) return;
       const active=activeButton.dataset.active==='true';
       if (!window.confirm((active?'Activate':'Deactivate')+' this account?')) return;
-      try { await api('/api/users/'+encodeURIComponent(activeButton.dataset.userActive)+'/status',{active}); toast('Account status updated.'); window.location.reload(); }
+      try { await api('/api/users/'+encodeURIComponent(activeButton.dataset.userActive)+'/status',{active});
+        // Keep localStorage staff cache in sync with activation status
+        const stored = JSON.parse(localStorage.getItem('farmconnect:staff') || '[]');
+        localStorage.setItem('farmconnect:staff', JSON.stringify(stored.map(user => user.id === activeButton.dataset.userActive ? { ...user, active } : user)));
+        toast('Account status updated.'); window.location.reload(); }
       catch(error){toast(error.message);}
     });
     const search=one('#user-search'); if (search) search.addEventListener('input',()=>all('[data-user-row]').forEach(row=>row.hidden=!row.dataset.userRow.includes(search.value.toLowerCase())));
