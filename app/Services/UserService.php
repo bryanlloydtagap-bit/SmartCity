@@ -28,7 +28,8 @@ final class UserService
 
     public function all(): array
     {
-        return array_map(static function (array $user): array { unset($user['password']); return $user; }, array_values($this->store->read()['users']));
+        $users = $this->store->read()['users'] ?? [];
+        return array_map(static function (array $user): array { unset($user['password']); return $user; }, array_values($users));
     }
 
     public function registerResident(string $username, string $name, string $password): array

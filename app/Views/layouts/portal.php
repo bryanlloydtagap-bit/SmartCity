@@ -15,12 +15,16 @@
         <?= $this->include('partials/sidebar') ?>
         <div class="app-main">
             <?= $this->include('partials/topbar') ?>
-            <main class="content-area"><?= $this->renderSection('content') ?></main>
+            <main class="content-area">
+                <?= $this->renderSection('content') ?>
+            </main>
         </div>
     </div>
 <?php else: ?>
     <?= $this->include('partials/public-nav') ?>
-    <main class="public-main"><?= $this->renderSection('content') ?></main>
+    <main class="public-main">
+        <?= $this->renderSection('content') ?>
+    </main>
 <?php endif ?>
 <div id="toast-area" class="toast-container position-fixed bottom-0 end-0 p-3"></div>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>

@@ -68,7 +68,7 @@
     const canvas = one('#flood-chart'); if (!canvas || !window.Chart) return;
     if (floodChart) floodChart.destroy();
     const history = [...(state.flood?.history || [])].reverse();
-    floodChart = new Chart(canvas, {type:'line', data:{labels:history.map(item => item.time.slice(11, 19)), datasets:[{label:'Water level',data:history.map(item => item.level),borderColor:'#12a8c7',backgroundColor:'rgba(18,168,199,.12)',fill:true,tension:.35,pointRadius:2}]}, options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{min:0,max:100,ticks:{callback:value => value + '%'}}}}});
+    floodChart = new Chart(canvas, {type:'line', data:{labels:history.map(item => item.time.slice(11, 19)), datasets:[{label:'Water level',data:history.map(item => item.level),borderColor:'#779341',backgroundColor:'rgba(119,147,65,.12)',fill:true,tension:.35,pointRadius:2}]}, options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{min:0,max:100,ticks:{callback:value => value + '%'}}}}});
   };
   const paintDashboard = state => { renderMetrics(state); renderActivity(state); renderServiceStatus(state); renderFloodChart(state); };
 
@@ -111,7 +111,7 @@
     const source = module === 'flood' ? state.history : state.history;
     const key = module === 'flood' ? 'level' : 'moisture';
     const history = [...(source || [])].reverse();
-    facilityChart = new Chart(canvas, {type:'line',data:{labels:history.map(item => item.time.slice(11,19)),datasets:[{label:module === 'flood' ? 'Water level %' : 'Soil moisture %',data:history.map(item => item[key]),borderColor:module === 'flood' ? '#1594b1' : '#5d9e78',backgroundColor:'rgba(21,148,177,.1)',fill:true,tension:.35}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{min:0,max:100}}}});
+    facilityChart = new Chart(canvas, {type:'line',data:{labels:history.map(item => item.time.slice(11,19)),datasets:[{label:module === 'flood' ? 'Water level %' : 'Soil moisture %',data:history.map(item => item[key]),borderColor:module === 'flood' ? '#779341' : '#596d32',backgroundColor:'rgba(119,147,65,.12)',fill:true,tension:.35}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{min:0,max:100}}}});
   };
   const facility = () => {
     const module = window.CITY_MODULE; let state = window.CITY_INITIAL || {};
@@ -128,6 +128,29 @@
         else node.textContent = typeof value === 'boolean' ? (value ? 'Active' : 'Off') : String(value);
       }
     });
+    const assignModal = one('#assign-waste-modal');
+    if (assignModal) {
+      assignModal.addEventListener('show.bs.modal', event => {
+        const btn = event.relatedTarget;
+        if (!btn) return;
+        if (one('#assign-bin-id')) one('#assign-bin-id').value = btn.dataset.binId || '';
+        if (one('#assign-bin-name')) one('#assign-bin-name').value = btn.dataset.binName || '';
+        if (one('#assign-staff-select')) one('#assign-staff-select').value = btn.dataset.currentAssignee || '';
+        showError('#assign-waste-message', '');
+      });
+      one('#save-waste-assign')?.addEventListener('click', async () => {
+        const binId = one('#assign-bin-id')?.value;
+        const staffId = one('#assign-staff-select')?.value || null;
+        if (!binId) return;
+        try {
+          await api('/api/waste/' + encodeURIComponent(binId) + '/assign', { user_id: staffId });
+          toast('Staff assigned successfully.');
+          window.location.reload();
+        } catch (error) {
+          showError('#assign-waste-message', error.message);
+        }
+      });
+    }
     document.addEventListener('click', async event => {
       const command = event.target.closest('[data-command]');
       if (command) {
@@ -146,16 +169,6 @@
       const release = event.target.closest('[data-release]');
       if (release && window.confirm('Release this reservation and free the parking space?')) {
         try { await api('/api/reservations/' + encodeURIComponent(release.dataset.release) + '/release', {}); toast('Reservation released.'); window.location.reload(); } catch (error) { toast(error.message); }
-      }
-      const assign = event.target.closest('[data-assign-waste]');
-      if (assign) {
-        const id = assign.dataset.assignWaste; const select = one('.waste-assignee[data-bin="' + CSS.escape(id) + '"]');
-        try { await api('/api/waste/' + encodeURIComponent(id) + '/assign', {user_id:select?.value || null}); toast('Collection task assignment saved.'); window.location.reload(); } catch (error) { toast(error.message); }
-      }
-      const update = event.target.closest('[data-waste-update]');
-      if (update) {
-        const select = one('.task-status[data-bin="' + CSS.escape(update.dataset.wasteUpdate) + '"]');
-        try { await api('/api/waste/' + encodeURIComponent(update.dataset.wasteUpdate) + '/status', {status:select?.value || 'Assigned'}); toast('Collection task updated.'); window.location.reload(); } catch (error) { toast(error.message); }
       }
     });
     const verify = one('#verify-reservation-form');
@@ -228,10 +241,10 @@
     if (!window.Chart) return;
     const history=[...(state.flood?.history||[])].reverse();
     const flood=one('#report-flood-chart');
-    if (flood) new Chart(flood,{type:'line',data:{labels:history.map(item=>item.time.slice(0,10)),datasets:[{label:'Water level %',data:history.map(item=>item.level),borderColor:'#1499b6',backgroundColor:'rgba(20,153,182,.1)',fill:true,tension:.3}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{min:0,max:100}}}});
+    if (flood) new Chart(flood,{type:'line',data:{labels:history.map(item=>item.time.slice(0,10)),datasets:[{label:'Water level %',data:history.map(item=>item.level),borderColor:'#779341',backgroundColor:'rgba(119,147,65,.1)',fill:true,tension:.3}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{min:0,max:100}}}});
     const counts={}; (state.activity||[]).forEach(item=>{counts[item.category]=(counts[item.category]||0)+1;});
     const activity=one('#report-activity-chart');
-    if (activity) new Chart(activity,{type:'bar',data:{labels:Object.keys(counts),datasets:[{label:'Events',data:Object.values(counts),backgroundColor:'#1d6e82',borderRadius:5}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}}}});
+    if (activity) new Chart(activity,{type:'bar',data:{labels:Object.keys(counts),datasets:[{label:'Events',data:Object.values(counts),backgroundColor:'#779341',borderRadius:5}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}}}});
     const apply=one('#apply-report-filter');
     if (apply) apply.addEventListener('click',()=>{
       const category=one('#report-facility').value, from=one('#report-from').value, to=one('#report-to').value;

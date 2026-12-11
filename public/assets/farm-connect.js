@@ -12,6 +12,9 @@
   const message = (text, selector) => { const node = one(selector); if (node) node.textContent = text; };
   const toast = text => { const area = one('#toast-area'); if (!area) return; const node = document.createElement('div'); node.className = 'app-toast'; node.textContent = text; area.append(node); setTimeout(() => node.remove(), 3500); };
 
+  // Keep every Bootstrap modal at top level so its backdrop never covers it
+  all('.modal').forEach(modal => { if (modal.parentElement !== document.body) document.body.appendChild(modal); });
+
   const catalog = () => {
     const modal = one('#order-modal');
     if (modal) {
@@ -110,6 +113,8 @@
         currentId = event.relatedTarget?.dataset.productView || null;
         const product = get(currentId);
         one('#product-view-name').value = product.name || '';
+        one('#product-view-price').value = product.price ?? '';
+        one('#product-view-stock').value = product.stock ?? '';
         one('#product-view-description').value = product.description || '';
         one('#product-view-image-url').value = product.image || '';
         one('#product-view-image').src = product.image || '/assets/images/vegetable-blank.svg';
@@ -118,8 +123,21 @@
       one('#product-view-save').addEventListener('click', async () => {
         const saveButton = one('#product-view-save'); saveButton.disabled = true;
         try {
-          await request('/api/products/' + encodeURIComponent(currentId) + '/details', { description: one('#product-view-description').value, image: one('#product-view-image-url').value.trim() || null });
-          toast('Item details saved.'); location.reload();
+          const product = get(currentId);
+          const stockInput = one('#product-view-stock');
+          const priceInput = one('#product-view-price');
+          const stockValue = stockInput.value.trim() === '' ? null : Number(stockInput.value);
+          const priceValue = priceInput.value.trim() === '' ? null : Number(priceInput.value);
+          if (stockValue !== null && (!Number.isInteger(stockValue) || stockValue < 0)) { message('Stock must be a whole number of kilograms.', '#product-view-message'); saveButton.disabled = false; return; }
+          if (stockValue !== null && stockValue < (product.reserved || 0)) { message('Stock cannot be lower than the ' + (product.reserved || 0) + ' kg already reserved for customers.', '#product-view-message'); saveButton.disabled = false; return; }
+          if (priceValue !== null && (!Number.isFinite(priceValue) || priceValue < 0)) { message('Price cannot be negative.', '#product-view-message'); saveButton.disabled = false; return; }
+          const detailsChanged = one('#product-view-description').value !== (product.description || '') || (one('#product-view-image-url').value.trim() || null) !== (product.image || null);
+          const inventoryChanged = (stockValue !== null && stockValue !== product.stock) || (priceValue !== null && priceValue !== product.price);
+          if (inventoryChanged) await request('/api/inventory/' + encodeURIComponent(currentId), { stock: stockValue, price: priceValue });
+          if (detailsChanged || !inventoryChanged) {
+            await request('/api/products/' + encodeURIComponent(currentId) + '/details', { description: one('#product-view-description').value, image: one('#product-view-image-url').value.trim() || null });
+          }
+          toast('Item updated successfully.'); location.reload();
         } catch (error) { message(error.message, '#product-view-message'); saveButton.disabled = false; }
       });
       one('#product-view-image-url').addEventListener('change', event => { one('#product-view-image').src = event.target.value.trim() || '/assets/images/vegetable-blank.svg'; });

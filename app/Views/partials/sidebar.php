@@ -15,7 +15,7 @@
             <a href="/orders"><span>▣</span>Customer orders</a>
         <?php else: ?>
             <div class="nav-label">ASSIGNED</div>
-            <a href="/farm-waste#tasks"><span>♧</span>Farm waste tasks</a>
+            <a href="/farm-waste#tasks"><span>♧</span>Farm Tasks</a>
             <a href="/crop-harvest"><span>◉</span>Harvest readiness</a>
             <a href="/staff/inventory"><span>▤</span>Vegetable inventory</a>
             <a href="/staff/orders"><span>▣</span>Process orders</a>

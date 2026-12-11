@@ -21,7 +21,7 @@ final class Auth extends BaseController
             }
             session()->regenerate(true);
             session()->set(['userId' => $user['id'], 'user' => $user['name'], 'role' => $user['role'], 'department' => $user['department']]);
-            return redirect()->to($user['role'] === 'resident' ? '/vegetables' : '/dashboard');
+            return redirect()->to($user['role'] === 'resident' ? '/' : '/dashboard');
         }
         return view('customer/auth', $data);
     }
@@ -43,7 +43,7 @@ final class Auth extends BaseController
             $user = $result['user'];
             session()->regenerate(true);
             session()->set(['userId' => $user['id'], 'user' => $user['name'], 'role' => $user['role'], 'department' => $user['department']]);
-            return redirect()->to('/vegetables');
+            return redirect()->to('/');
         }
         return view('customer/auth', $data);
     }

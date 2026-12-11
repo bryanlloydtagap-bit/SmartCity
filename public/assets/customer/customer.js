@@ -68,7 +68,7 @@
     const canvas = one('#flood-chart'); if (!canvas || !window.Chart) return;
     if (floodChart) floodChart.destroy();
     const history = [...(state.flood?.history || [])].reverse();
-    floodChart = new Chart(canvas, {type:'line', data:{labels:history.map(item => item.time.slice(11, 19)), datasets:[{label:'Water level',data:history.map(item => item.level),borderColor:'#12a8c7',backgroundColor:'rgba(18,168,199,.12)',fill:true,tension:.35,pointRadius:2}]}, options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{min:0,max:100,ticks:{callback:value => value + '%'}}}}});
+    floodChart = new Chart(canvas, {type:'line', data:{labels:history.map(item => item.time.slice(11, 19)), datasets:[{label:'Water level',data:history.map(item => item.level),borderColor:'#779341',backgroundColor:'rgba(119,147,65,.12)',fill:true,tension:.35,pointRadius:2}]}, options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{min:0,max:100,ticks:{callback:value => value + '%'}}}}});
   };
   const paintDashboard = state => { renderMetrics(state); renderActivity(state); renderServiceStatus(state); renderFloodChart(state); };
 
@@ -111,7 +111,7 @@
     const source = module === 'flood' ? state.history : state.history;
     const key = module === 'flood' ? 'level' : 'moisture';
     const history = [...(source || [])].reverse();
-    facilityChart = new Chart(canvas, {type:'line',data:{labels:history.map(item => item.time.slice(11,19)),datasets:[{label:module === 'flood' ? 'Water level %' : 'Soil moisture %',data:history.map(item => item[key]),borderColor:module === 'flood' ? '#1594b1' : '#5d9e78',backgroundColor:'rgba(21,148,177,.1)',fill:true,tension:.35}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{min:0,max:100}}}});
+    facilityChart = new Chart(canvas, {type:'line',data:{labels:history.map(item => item.time.slice(11,19)),datasets:[{label:module === 'flood' ? 'Water level %' : 'Soil moisture %',data:history.map(item => item[key]),borderColor:module === 'flood' ? '#779341' : '#596d32',backgroundColor:'rgba(119,147,65,.12)',fill:true,tension:.35}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{min:0,max:100}}}});
   };
   const facility = () => {
     const module = window.CITY_MODULE; let state = window.CITY_INITIAL || {};
@@ -228,10 +228,10 @@
     if (!window.Chart) return;
     const history=[...(state.flood?.history||[])].reverse();
     const flood=one('#report-flood-chart');
-    if (flood) new Chart(flood,{type:'line',data:{labels:history.map(item=>item.time.slice(0,10)),datasets:[{label:'Water level %',data:history.map(item=>item.level),borderColor:'#1499b6',backgroundColor:'rgba(20,153,182,.1)',fill:true,tension:.3}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{min:0,max:100}}}});
+    if (flood) new Chart(flood,{type:'line',data:{labels:history.map(item=>item.time.slice(0,10)),datasets:[{label:'Water level %',data:history.map(item=>item.level),borderColor:'#779341',backgroundColor:'rgba(119,147,65,.1)',fill:true,tension:.3}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{min:0,max:100}}}});
     const counts={}; (state.activity||[]).forEach(item=>{counts[item.category]=(counts[item.category]||0)+1;});
     const activity=one('#report-activity-chart');
-    if (activity) new Chart(activity,{type:'bar',data:{labels:Object.keys(counts),datasets:[{label:'Events',data:Object.values(counts),backgroundColor:'#1d6e82',borderRadius:5}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}}}});
+    if (activity) new Chart(activity,{type:'bar',data:{labels:Object.keys(counts),datasets:[{label:'Events',data:Object.values(counts),backgroundColor:'#779341',borderRadius:5}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}}}});
     const apply=one('#apply-report-filter');
     if (apply) apply.addEventListener('click',()=>{
       const category=one('#report-facility').value, from=one('#report-from').value, to=one('#report-to').value;
