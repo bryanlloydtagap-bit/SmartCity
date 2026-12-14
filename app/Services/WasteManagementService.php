@@ -2,12 +2,12 @@
 
 namespace App\Services;
 
-use App\Services\Storage\JsonStateStore;
+use App\Services\Storage\DatabaseStateStore;
 
 final class WasteManagementService
 {
     private const STATUSES = ['Pending', 'Assigned', 'In Progress', 'Collected'];
-    public function __construct(private ?JsonStateStore $store = null) { $this->store ??= new JsonStateStore(); }
+    public function __construct(private ?DatabaseStateStore $store = null) { $this->store ??= new DatabaseStateStore(); }
     public function state(): array { return $this->store->read()['waste']; }
 
     public function assign(string $binId, ?string $userId): array
@@ -40,7 +40,9 @@ final class WasteManagementService
             if ($status === 'Collected') { $bin['fill'] = 0; $bin['status'] = 'Clear'; }
             else { $bin['status'] = $status; }
             $bin['updated_at'] = date(DATE_ATOM);
-            $state['waste']['history'][] = ['bin' => $bin['name'], 'status' => $status, 'time' => $bin['updated_at'], 'user_id' => $actorId];
+            // Keep the relational bin ID in history so it matches
+            // waste_collection_history.bin_id (the display name can change).
+            $state['waste']['history'][] = ['bin' => $binId, 'status' => $status, 'time' => $bin['updated_at'], 'user_id' => $actorId];
             StateEvents::activity($state, $bin['name'] . ' collection marked ' . $status . '.', 'waste');
             if ($status === 'Collected') StateEvents::notify($state, 'Waste', $bin['name'] . ' was collected.', 'success');
             unset($bin);

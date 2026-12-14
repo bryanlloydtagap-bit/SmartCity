@@ -38,6 +38,6 @@ The project uses the PHP installation bundled with XAMPP. Composer dependencies 
 
 ## Local data and devices
 
-Shared state and demo accounts are stored in `writable/state/city-state.json` with file locking. Passwords are hashed. The ESP32-CAM, optional RGB color sensor, other sensors, pumps, fan, MySQL database, and external notification services are not connected in this local prototype. Camera estimates and device readings are simulated. Harvest records update inventory, and customer orders reserve stock until staff completes or cancels them.
+Shared farm records and demo accounts are stored in the local MySQL database `smartcity_db`. The authoritative 12-table schema is `app/Database/Schema/smartcity_db.sql`; the database state store uses that file to initialize an empty database. The activity feed and notifications are kept in the app's writable state files rather than database tables. Passwords are hashed. The ESP32-CAM, optional RGB color sensor, other sensors, pumps, fan, and external notification services are not connected in this local prototype. Camera estimates and device readings are simulated. Harvest records update inventory, and customer orders reserve stock until staff completes or cancels them.
 
 The demo accounts are for local development only. Do not expose this app to the internet with these credentials.

@@ -3,16 +3,16 @@
 namespace App\Services;
 
 use App\Services\Contracts\DeviceGateway;
-use App\Services\Storage\JsonStateStore;
+use App\Services\Storage\DatabaseStateStore;
 
 /** Deterministic service boundary for simulated or future physical devices. */
 final class SimulationService implements DeviceGateway
 {
-    private JsonStateStore $store;
+    private DatabaseStateStore $store;
 
-    public function __construct(?JsonStateStore $store = null)
+    public function __construct(?DatabaseStateStore $store = null)
     {
-        $this->store = $store ?? new JsonStateStore();
+        $this->store = $store ?? new DatabaseStateStore();
     }
 
     public function state(): array
@@ -39,11 +39,6 @@ final class SimulationService implements DeviceGateway
             self::history($flood, ['level' => $flood['level']]);
             unset($flood);
 
-            foreach ($state['parking']['slots'] as &$slot) {
-                if ($slot['status'] !== 'reserved' && random_int(1, 12) === 1) $slot['status'] = $slot['status'] === 'occupied' ? 'available' : 'occupied';
-            }
-            unset($slot);
-
             foreach ($state['waste']['bins'] as &$bin) {
                 if ($bin['status'] !== 'Collected') $bin['fill'] = min(100, $bin['fill'] + random_int(0, 3));
                 if ($bin['fill'] >= $state['waste']['threshold'] && $bin['status'] === 'Clear') {
@@ -53,25 +48,6 @@ final class SimulationService implements DeviceGateway
                 }
             }
             unset($bin);
-
-            $traffic = &$state['traffic'];
-            $traffic['north_south'] = random_int(0, 10); $traffic['east_west'] = random_int(0, 10);
-            if ($traffic['auto'] && --$traffic['timer'] <= 0) TrafficManagementService::advance($traffic, $state);
-            self::history($traffic, ['phase' => $traffic['phase'], 'north_south' => $traffic['north_south'], 'east_west' => $traffic['east_west']]);
-            unset($traffic);
-
-            $lights = &$state['streetlights'];
-            $lights['ambient'] = max(0, min(100, $lights['ambient'] + random_int(-6, 6)));
-            $lights['motion'] = random_int(1, 3) === 1;
-            if ($lights['auto']) {
-                $on = $lights['schedule'] === 'always-on' || ($lights['schedule'] === 'sunset-to-sunrise' && $lights['ambient'] < $lights['dark_threshold']);
-                foreach ($lights['lights'] as &$lamp) { $lamp['on'] = $on; $lamp['dimmed'] = $on && ! $lights['motion']; }
-                unset($lamp);
-            }
-            $activeLights = count(array_filter($lights['lights'], static fn ($lamp): bool => $lamp['on']));
-            $lights['energy_kwh'] = round($lights['energy_kwh'] + $activeLights * ($lights['motion'] ? 0.001 : 0.0005), 4);
-            self::history($lights, ['ambient' => $lights['ambient'], 'active' => $activeLights]);
-            unset($lights);
 
             $irrigation = &$state['irrigation'];
             $irrigation['moisture'] = max(0, min(100, $irrigation['moisture'] - random_int(0, 2) + ($irrigation['pump'] ? 7 : 0)));
@@ -107,11 +83,8 @@ final class SimulationService implements DeviceGateway
     public function command(string $module, string $action, mixed $value = null): array
     {
         $service = match ($module) {
-            'parking' => new ParkingService($this->store),
             'flood' => new FloodControlService($this->store),
             'waste' => null,
-            'traffic' => new TrafficManagementService($this->store),
-            'streetlights' => new StreetlightService($this->store),
             'irrigation' => new IrrigationService($this->store),
             default => null,
         };

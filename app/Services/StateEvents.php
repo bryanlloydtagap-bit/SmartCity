@@ -4,14 +4,18 @@ namespace App\Services;
 
 final class StateEvents
 {
-    public static function activity(array &$state, string $message, string $category = 'system'): void
+    public static function activity(array &$state, string $message, string $category = 'system', ?string $userId = null): void
     {
-        array_unshift($state['activity'], [
+        $entry = [
             'id' => bin2hex(random_bytes(5)),
             'time' => date(DATE_ATOM),
             'category' => $category,
             'message' => $message,
-        ]);
+        ];
+        if ($userId !== null) {
+            $entry['user_id'] = $userId;
+        }
+        array_unshift($state['activity'], $entry);
         $state['activity'] = array_slice($state['activity'], 0, 80);
     }
 

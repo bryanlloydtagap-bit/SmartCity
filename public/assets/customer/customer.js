@@ -94,16 +94,6 @@
     window.setInterval(async () => { try { const result = await api('/api/tick', {}); state = result.state; renderTasks(state); } catch (error) { showError(null, error.message); } }, 5000);
   };
 
-  const renderAdminParking = parking => {
-    const grid = one('#admin-parking-grid');
-    if (grid) grid.innerHTML = Object.values(parking.slots || {}).map(slot => '<div class="parking-slot ' + escapeHtml(statusClass(slot.status)) + '"><b>P' + escapeHtml(slot.number) + '</b><small>' + escapeHtml(slot.status) + '</small></div>').join('');
-    const table = one('#reservations-table');
-    if (table) {
-      const reservations = Object.values(parking.reservations || {});
-      table.innerHTML = reservations.length ? reservations.slice().reverse().map(item => '<tr><td><b>' + escapeHtml(item.code) + '</b></td><td>P' + escapeHtml(item.slot) + '</td><td>' + escapeHtml(item.plate) + '</td><td><span class="status-badge ' + escapeHtml(statusClass(item.status)) + '">' + escapeHtml(item.status) + '</span></td><td>' + escapeHtml(new Date(item.created_at).toLocaleString()) + '</td><td>' + (item.status !== 'Released' ? '<button class="btn btn-sm btn-outline-danger" data-release="' + escapeHtml(item.id) + '">Release</button>' : '') + '</td></tr>').join('') : '<tr><td colspan="6" class="text-muted py-4">No reservations yet.</td></tr>';
-    }
-    const barrier = one('#barrier-status'); if (barrier) barrier.textContent = parking.barrier;
-  };
   let facilityChart;
   const renderFacilityChart = (module, state) => {
     const canvas = one('#facility-chart'); if (!canvas || !window.Chart) return;
@@ -115,7 +105,6 @@
   };
   const facility = () => {
     const module = window.CITY_MODULE; let state = window.CITY_INITIAL || {};
-    if (module === 'parking') renderAdminParking(state);
     renderFacilityChart(module, state);
     all('[data-value]').forEach(node => {
       const parts = node.dataset.value.split('.'); let value = state;
@@ -138,15 +127,6 @@
         try { const result = await api('/api/module/' + encodeURIComponent(command.dataset.command) + '/command', {action:command.dataset.action,value}); if (result.ok) { toast('Facility command applied.'); window.location.reload(); } }
         catch (error) { toast(error.message); }
       }
-      const light = event.target.closest('[data-light-toggle]');
-      if (light) {
-        const value = light.dataset.on === 'true';
-        try { await api('/api/module/streetlights/command', {action:'manual',value:{id:light.dataset.lightToggle,on:value}}); toast('Streetlight updated.'); window.location.reload(); } catch (error) { toast(error.message); }
-      }
-      const release = event.target.closest('[data-release]');
-      if (release && window.confirm('Release this reservation and free the parking space?')) {
-        try { await api('/api/reservations/' + encodeURIComponent(release.dataset.release) + '/release', {}); toast('Reservation released.'); window.location.reload(); } catch (error) { toast(error.message); }
-      }
       const assign = event.target.closest('[data-assign-waste]');
       if (assign) {
         const id = assign.dataset.assignWaste; const select = one('.waste-assignee[data-bin="' + CSS.escape(id) + '"]');
@@ -158,40 +138,7 @@
         try { await api('/api/waste/' + encodeURIComponent(update.dataset.wasteUpdate) + '/status', {status:select?.value || 'Assigned'}); toast('Collection task updated.'); window.location.reload(); } catch (error) { toast(error.message); }
       }
     });
-    const verify = one('#verify-reservation-form');
-    if (verify) verify.addEventListener('submit', async event => { event.preventDefault(); const code = one('#verify-code').value.trim(); try { const result = await api('/api/reservations/' + encodeURIComponent(code) + '/verify', {}); toast(result.message || 'Reservation verified.'); window.location.reload(); } catch (error) { toast(error.message); } });
-    window.setInterval(async () => { try { const result = await api('/api/tick', {}); state = result.state[module]; if (module === 'parking') renderAdminParking(state); renderFacilityChart(module, state); } catch (_) {} }, 5000);
-  };
-
-  const publicParking = () => {
-    let selected = null;
-    const grid = one('#parking-grid');
-    const draw = async () => {
-      try {
-        const result = await api('/api/public/parking', {}, 'GET');
-        const parking = result.parking;
-        if (one('#available-count')) one('#available-count').textContent = parking.available;
-        if (grid) grid.innerHTML = Object.values(parking.slots).map(slot => '<button class="parking-slot ' + escapeHtml(statusClass(slot.status)) + (selected === slot.number ? ' selected' : '') + '" data-slot="' + escapeHtml(slot.number) + '" ' + (slot.status === 'available' && window.CITY?.role === 'resident' ? '' : 'disabled') + '><b>P' + escapeHtml(slot.number) + '</b><small>' + escapeHtml(slot.status) + '</small></button>').join('');
-      } catch (error) { if (grid) grid.innerHTML = '<div class="empty-state">' + escapeHtml(error.message) + '</div>'; }
-    };
-    draw(); window.setInterval(draw, 10000);
-    if (grid) grid.addEventListener('click', event => { const slot = event.target.closest('[data-slot]'); if (slot && !slot.disabled) { selected = Number(slot.dataset.slot); const label = one('#selected-slot-label'); if (label) label.textContent = 'Space P' + selected + ' selected'; draw(); } });
-    const form = one('#reserve-form');
-    if (form) form.addEventListener('submit', async event => {
-      event.preventDefault(); const message = one('#reserve-message');
-      if (selected === null) { showError(message, 'Select an available parking space first.'); return; }
-      try { const result = await api('/api/reservations', {slot:selected,plate:one('#plate').value.trim()}); message.innerHTML = 'Reserved. Confirmation code: <b>' + escapeHtml(result.reservation.code) + '</b>. <a href="/reservation-status">Check status</a>'; message.classList.add('success-copy'); selected = null; form.reset(); await draw(); }
-      catch (error) { showError(message, error.message); }
-    });
-  };
-
-  const reservationStatus = () => {
-    const form = one('#status-form'); if (!form) return;
-    form.addEventListener('submit', async event => {
-      event.preventDefault(); const result = one('#status-result'); result.textContent = 'Looking up reservation…';
-      try { const data = await api('/api/public/reservation-status', {code:one('#reservation-code').value.trim()}); result.innerHTML = '<div class="reservation-result"><span class="status-badge ' + escapeHtml(statusClass(data.reservation.status)) + '">' + escapeHtml(data.reservation.status) + '</span><h3>Space P' + escapeHtml(data.reservation.slot) + '</h3><p>Confirmation ' + escapeHtml(data.reservation.code) + '</p><small>Created ' + escapeHtml(new Date(data.reservation.created_at).toLocaleString()) + '</small></div>'; }
-      catch (error) { result.innerHTML = '<div class="alert alert-warning mb-0">' + escapeHtml(error.message) + '</div>'; }
-    });
+    window.setInterval(async () => { try { const result = await api('/api/tick', {}); state = result.state[module]; renderFacilityChart(module, state); } catch (_) {} }, 5000);
   };
 
   const notifications = () => {
@@ -246,12 +193,10 @@
     });
   };
 
-  window.CityControl = {dashboard,personnel,facility,publicParking,reservationStatus,notifications,users,settings,reports};
+  window.CityControl = {dashboard,personnel,facility,notifications,users,settings,reports};
   document.addEventListener('DOMContentLoaded', () => {
     globalUi();
     const path=document.body.dataset.page;
-    if (path==='parking') publicParking();
-    if (path==='reservation-status') reservationStatus();
     if (path==='notifications') notifications();
     if (path==='users') users();
     if (path==='settings') settings();

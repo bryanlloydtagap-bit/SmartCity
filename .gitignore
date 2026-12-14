@@ -67,6 +67,11 @@ Vagrantfile
 
 php_errors.log
 
+# Local database dumps can contain real user and order records.
+/smartcity_db_backup*.sql
+/smartcity_db_export*.sql
+/database_export*.sql
+
 #-------------------------
 # User Guide Temp Files
 #-------------------------

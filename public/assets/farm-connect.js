@@ -168,6 +168,40 @@
         catch (error) { message(error.message, '#inventory-message'); }
       });
     }
+
+    // Add new product
+    const addModal = one('#add-product-modal');
+    if (addModal) {
+      addModal.addEventListener('show.bs.modal', event => {
+        one('#add-product-name').value = '';
+        one('#add-product-price').value = '';
+        one('#add-product-stock').value = '';
+        one('#add-product-description').value = '';
+        one('#add-product-image-url').value = '';
+        message('', '#add-product-message');
+      });
+      one('#add-product-image-url').addEventListener('change', event => {
+        const preview = one('#add-product-image');
+        if (preview) preview.src = event.target.value.trim() || '/assets/images/vegetable-blank.svg';
+      });
+      one('#add-product-save').addEventListener('click', async () => {
+        const saveButton = one('#add-product-save'); saveButton.disabled = true;
+        try {
+          const name = one('#add-product-name').value.trim();
+          const price = Number(one('#add-product-price').value);
+          const stock = Number(one('#add-product-stock').value);
+          const description = one('#add-product-description').value.trim();
+          const imageInput = one('#add-product-image-url').value.trim();
+          const image = imageInput === '' ? null : imageInput;
+          if (name === '') { message('Enter a vegetable name.', '#add-product-message'); saveButton.disabled = false; return; }
+          if (!Number.isFinite(price) || price < 0) { message('Price cannot be negative.', '#add-product-message'); saveButton.disabled = false; return; }
+          if (!Number.isInteger(stock) || stock < 0) { message('Stock must be a whole number of kilograms.', '#add-product-message'); saveButton.disabled = false; return; }
+          if (image !== null && ! /^https?:\/\/\S+$/i.test(image) && ! /^\/[\w\-./]+\.(?:png|jpe?g|gif|webp|svg)$/i.test(image)) { message('Image must be a URL or a local image path.', '#add-product-message'); saveButton.disabled = false; return; }
+          await request('/api/products', { name, price, stock, description, image });
+          toast('Product added.'); location.reload();
+        } catch (error) { message(error.message, '#add-product-message'); saveButton.disabled = false; }
+      });
+    }
     return modalProduct;
   };
 

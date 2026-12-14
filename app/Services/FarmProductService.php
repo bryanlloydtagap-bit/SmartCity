@@ -2,11 +2,11 @@
 
 namespace App\Services;
 
-use App\Services\Storage\JsonStateStore;
+use App\Services\Storage\DatabaseStateStore;
 
 final class FarmProductService
 {
-    public function __construct(private ?JsonStateStore $store = null) { $this->store ??= new JsonStateStore(); }
+    public function __construct(private ?DatabaseStateStore $store = null) { $this->store ??= new DatabaseStateStore(); }
 
     public function all(): array { return array_values($this->store->read()['products']); }
 
@@ -107,6 +107,47 @@ final class FarmProductService
             $state['products'][$productId]['archived_at'] = $archived ? date(DATE_ATOM) : null;
             StateEvents::activity($state, $state['products'][$productId]['name'] . ($archived ? ' archived.' : ' restored to the active list.'), 'inventory');
             return ['ok' => true];
+        });
+    }
+
+    public function createProduct(string $name, float $price, int $stock, string $description = '', ?string $image = null): array
+    {
+        return $this->store->transact(static function (array &$state) use ($name, $price, $stock, $description, $image): array {
+            // Check for duplicate name (case-insensitive)
+            foreach ($state['products'] as $existing) {
+                if (strtolower($existing['name']) === strtolower($name)) return ['ok' => false, 'error' => 'A vegetable with this name already exists.'];
+            }
+            // Generate slug from name: lowercase, replace non-alphanumeric with hyphens
+            $slug = preg_replace('/[^a-z0-9]+/', '-', strtolower($name));
+            $slug = trim($slug, '-');
+            // Ensure unique slug
+            $baseSlug = $slug;
+            $counter = 1;
+            while (isset($state['products'][$slug])) {
+                $slug = $baseSlug . '-' . $counter++;
+            }
+            // Initialize price_history with the initial price entry
+            $priceHistory = [['price' => round($price, 2), 'date' => date('Y-m-d')]];
+            // Add new product
+            $state['products'][$slug] = [
+                'id' => $slug,
+                'name' => $name,
+                'unit' => 'kg',
+                'price' => round($price, 2),
+                'stock' => $stock,
+                'reserved' => 0,
+                'active' => true,
+                'image' => $image,
+                'description' => $description,
+                'price_history' => $priceHistory,
+                'archived_at' => null,
+            ];
+            // Add crop harvest readiness entry
+            if (! isset($state['crop_harvest']['readiness'][$slug])) {
+                $state['crop_harvest']['readiness'][$slug] = ['ready' => 0, 'almost' => 0, 'not_ready' => 0];
+            }
+            StateEvents::activity($state, 'New product added: ' . $name . '.', 'inventory');
+            return ['ok' => true, 'product' => $state['products'][$slug]];
         });
     }
 

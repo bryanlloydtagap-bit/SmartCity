@@ -2,11 +2,11 @@
 
 namespace App\Services;
 
-use App\Services\Storage\JsonStateStore;
+use App\Services\Storage\DatabaseStateStore;
 
 final class FloodControlService
 {
-    public function __construct(private ?JsonStateStore $store = null) { $this->store ??= new JsonStateStore(); }
+    public function __construct(private ?DatabaseStateStore $store = null) { $this->store ??= new DatabaseStateStore(); }
     public function state(): array { return $this->store->read()['flood']; }
 
     public function command(string $action, mixed $value = null): array

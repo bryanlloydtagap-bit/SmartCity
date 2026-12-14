@@ -46,6 +46,7 @@ $routes->group('api', static function (RouteCollection $routes): void {
         $routes->post('inventory/(:segment)', 'Api::updateInventory/$1');
         $routes->post('products/(:segment)/details', 'Api::updateProductDetails/$1');
         $routes->post('products/(:segment)/archive', 'Api::archiveProduct/$1');
+        $routes->post('products', 'Api::createProduct');
         $routes->post('users', 'Api::createUser');
         $routes->post('users/(:segment)/status', 'Api::userStatus/$1');
     });

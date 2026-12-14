@@ -24,7 +24,7 @@ final class Api extends BaseController
             $state['waste']['bins'] = array_filter($state['waste']['bins'], static fn ($bin): bool => $bin['assigned_to'] === $userId);
             $state['notifications'] = array_values(array_filter($state['notifications'], static fn ($item): bool => in_array($item['category'], ['Farm Waste', 'Waste'], true)));
             $state['activity'] = array_values(array_filter($state['activity'], static fn ($item): bool => $item['category'] === 'waste'));
-            unset($state['users'], $state['parking'], $state['flood'], $state['traffic'], $state['streetlights'], $state['irrigation']);
+            unset($state['users'], $state['flood'], $state['irrigation']);
         } elseif (session('role') === 'resident') {
             unset($state['users']);
             $userId = (string) session('userId');
@@ -101,6 +101,26 @@ final class Api extends BaseController
         return $this->json($result, $result['ok'] ? 200 : 422);
     }
 
+    public function createProduct()
+    {
+        $data = $this->request->getJSON(true) ?? [];
+        if (! $this->validateData($data, ['name' => 'required|min_length[2]|max_length[80]', 'price' => 'required|is_numeric|greater_than_equal_to[0]', 'stock' => 'required|is_natural', 'description' => 'max_length[500]'])) return $this->json(['error' => implode(' ', $this->validator->getErrors())], 422);
+        $image = $data['image'] ?? null;
+        if ($image !== null) {
+            $image = trim((string) $image);
+            if ($image !== '' && ! filter_var($image, FILTER_VALIDATE_URL) && ! preg_match('#^/[\w\-./]+\.(?:png|jpe?g|gif|webp|svg)$#i', $image)) return $this->json(['error' => 'Image must be a URL or a local image path.'], 422);
+        }
+        if ($image === '') $image = null;
+        $result = (new FarmProductService())->createProduct(
+            trim((string) $data['name']),
+            (float) $data['price'],
+            (int) $data['stock'],
+            (string) ($data['description'] ?? ''),
+            $image
+        );
+        return $this->json($result, $result['ok'] ? 201 : 409);
+    }
+
     public function placeOrder()
     {
         $data = $this->request->getJSON(true) ?? [];
@@ -165,17 +185,17 @@ final class Api extends BaseController
     {
         $data = $this->request->getJSON(true) ?? [];
         $simulation = new SimulationService();
-        foreach (['flood', 'waste', 'traffic', 'streetlights', 'irrigation'] as $module) {
+        foreach (['flood', 'waste', 'irrigation'] as $module) {
             if (! isset($data[$module])) continue;
             $value = $data[$module];
-            $action = match ($module) { 'flood' => 'thresholds', 'waste' => 'threshold', 'traffic' => 'timing', 'streetlights' => 'threshold', 'irrigation' => 'thresholds' };
-            $value = $module === 'waste' ? ($value['threshold'] ?? null) : ($module === 'streetlights' ? ($value['dark_threshold'] ?? null) : $value);
+            $action = match ($module) { 'flood' => 'thresholds', 'waste' => 'threshold', 'irrigation' => 'thresholds' };
+            $value = $module === 'waste' ? ($value['threshold'] ?? null) : $value;
             $result = $simulation->command($module, $action, $value);
             if (! $result['ok']) return $this->json($result, 422);
         }
         if (isset($data['simulation_enabled']) && ! is_bool($data['simulation_enabled'])) return $this->json(['error' => 'Simulation status must be true or false.'], 422);
         if (isset($data['tick_seconds']) && (! is_int($data['tick_seconds']) || $data['tick_seconds'] < 2 || $data['tick_seconds'] > 30)) return $this->json(['error' => 'Simulation interval must be between 2 and 30 seconds.'], 422);
-        (new \App\Services\Storage\JsonStateStore())->transact(static function (array &$state) use ($data): void {
+        (new \App\Services\Storage\DatabaseStateStore())->transact(static function (array &$state) use ($data): void {
             foreach (['simulation_enabled', 'tick_seconds'] as $key) if (array_key_exists($key, $data)) $state['settings'][$key] = $data[$key];
             StateEvents::activity($state, 'System settings updated.', 'settings');
         });

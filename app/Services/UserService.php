@@ -2,11 +2,11 @@
 
 namespace App\Services;
 
-use App\Services\Storage\JsonStateStore;
+use App\Services\Storage\DatabaseStateStore;
 
 final class UserService
 {
-    public function __construct(private ?JsonStateStore $store = null) { $this->store ??= new JsonStateStore(); }
+    public function __construct(private ?DatabaseStateStore $store = null) { $this->store ??= new DatabaseStateStore(); }
 
     public function authenticate(string $username, string $password): ?array
     {
