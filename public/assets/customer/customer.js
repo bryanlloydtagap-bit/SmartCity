@@ -28,16 +28,12 @@
   const showError = (target, message) => { const node = typeof target === 'string' ? one(target) : target; if (node) node.textContent = message; else toast(message); };
   const statusClass = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const metrics = state => {
-    const bins = Object.values(state.waste?.bins || {});
-    const needsCollection = bins.filter(bin => bin.status !== 'Clear' && bin.status !== 'Collected').length;
     const unread = (state.notifications || []).filter(item => !item.read).length;
     return [
       ['SOIL MOISTURE', (state.irrigation?.moisture ?? '—') + '%', 'S'],
       ['AIR TEMPERATURE', (state.environment?.temperature ?? '—') + ' °C', 'E'],
       ['WATER LEVEL', (state.flood?.level ?? '—') + '%', 'W'],
-      ['WASTE TASKS OPEN', needsCollection, '♧'],
-      ['GREENHOUSE TEMP', (state.greenhouse?.temperature ?? '—') + ' °C', 'G'],
-      ['AVAILABLE PRODUCE', Object.values(state.products || {}).reduce((sum, product) => sum + Math.max(0, Number(product.stock) - Number(product.reserved)), 0) + ' kg', '♧'],
+      ['AVAILABLE PRODUCE', Object.values(state.products || {}).reduce((sum, product) => sum + Math.max(0, Number(product.stock) - Number(product.reserved)), 0) + ' kg', '▤'],
       ['IRRIGATION PUMP', state.irrigation?.pump ? 'Running' : 'Off', 'I'],
       ['UNREAD ALERTS', unread, 'N']
     ];
@@ -55,9 +51,7 @@
     const target = one('#service-status'); if (!target) return;
     const rows = [
       ['Water resources', state.flood?.pump ? 'Pump active' : (state.flood?.level >= state.flood?.warn ? 'Water warning' : 'Normal'), state.flood?.alarm ? 'danger' : 'success'],
-      ['Farm waste', Object.values(state.waste?.bins || {}).filter(bin => bin.status !== 'Clear' && bin.status !== 'Collected').length + ' open tasks', 'warning'],
       ['Soil & environment', (state.environment?.temperature ?? '—') + ' °C, ' + (state.environment?.humidity ?? '—') + '% RH', 'info'],
-      ['Greenhouse', state.greenhouse?.fan ? 'Ventilation active' : 'Conditions stable', 'info'],
       ['Produce availability', Object.values(state.products || {}).reduce((sum, product) => sum + Math.max(0, Number(product.stock) - Number(product.reserved)), 0) + ' kg listed', 'success'],
       ['Smart irrigation', state.irrigation?.pump ? 'Pump active' : 'Standby', 'success']
     ];
@@ -83,16 +77,7 @@
     else window.setInterval(() => refresh(false), 10000);
   };
 
-  const renderTasks = state => {
-    const target = one('#personnel-tasks'); if (!target) return;
-    const bins = Object.values(state.waste?.bins || {});
-    target.innerHTML = bins.length ? bins.map(bin => '<article class="task-row"><div class="task-icon">♧</div><div class="task-main"><b>' + escapeHtml(bin.name) + '</b><span>' + escapeHtml(bin.fill) + '% full</span></div><span class="status-badge ' + escapeHtml(statusClass(bin.status)) + '">' + escapeHtml(bin.status) + '</span><select class="form-select form-select-sm task-status" data-bin="' + escapeHtml(bin.id) + '"><option>Assigned</option><option>In Progress</option><option>Collected</option></select><button class="btn btn-sm btn-outline-primary" data-waste-update="' + escapeHtml(bin.id) + '">Update</button></article>').join('') : '<div class="empty-state">No collection tasks are assigned to your account.</div>';
-  };
-  const personnel = () => {
-    let state = window.CITY_INITIAL || {};
-    renderTasks(state);
-    window.setInterval(async () => { try { const result = await api('/api/tick', {}); state = result.state; renderTasks(state); } catch (error) { showError(null, error.message); } }, 5000);
-  };
+  const personnel = () => dashboard();
 
   let facilityChart;
   const renderFacilityChart = (module, state) => {
@@ -127,16 +112,6 @@
         try { const result = await api('/api/module/' + encodeURIComponent(command.dataset.command) + '/command', {action:command.dataset.action,value}); if (result.ok) { toast('Facility command applied.'); window.location.reload(); } }
         catch (error) { toast(error.message); }
       }
-      const assign = event.target.closest('[data-assign-waste]');
-      if (assign) {
-        const id = assign.dataset.assignWaste; const select = one('.waste-assignee[data-bin="' + CSS.escape(id) + '"]');
-        try { await api('/api/waste/' + encodeURIComponent(id) + '/assign', {user_id:select?.value || null}); toast('Collection task assignment saved.'); window.location.reload(); } catch (error) { toast(error.message); }
-      }
-      const update = event.target.closest('[data-waste-update]');
-      if (update) {
-        const select = one('.task-status[data-bin="' + CSS.escape(update.dataset.wasteUpdate) + '"]');
-        try { await api('/api/waste/' + encodeURIComponent(update.dataset.wasteUpdate) + '/status', {status:select?.value || 'Assigned'}); toast('Collection task updated.'); window.location.reload(); } catch (error) { toast(error.message); }
-      }
     });
     window.setInterval(async () => { try { const result = await api('/api/tick', {}); state = result.state[module]; renderFacilityChart(module, state); } catch (_) {} }, 5000);
   };
@@ -164,7 +139,7 @@
     const form=one('#settings-form'); if (!form) return;
     form.addEventListener('submit',async event=>{
       event.preventDefault(); const message=one('#settings-message');
-      const data={simulation_enabled:one('#simulation-enabled').value==='true',tick_seconds:Number(one('#tick-seconds').value),flood:{safe:Number(one('#flood-safe').value),warn:Number(one('#flood-warn').value),critical:Number(one('#flood-critical').value)},waste:{threshold:Number(one('#waste-threshold').value)},irrigation:{minimum:Number(one('#soil-min').value),stop_at:Number(one('#soil-stop').value)}};
+      const data={simulation_enabled:one('#simulation-enabled').value==='true',tick_seconds:Number(one('#tick-seconds').value),flood:{safe:Number(one('#flood-safe').value),warn:Number(one('#flood-warn').value),critical:Number(one('#flood-critical').value)},irrigation:{minimum:Number(one('#soil-min').value),stop_at:Number(one('#soil-stop').value)}};
       try { await api('/api/settings',data); showError(message,'Settings saved.'); message.classList.add('success-copy'); toast('Settings saved.'); }
       catch(error){showError(message,error.message);message.classList.remove('success-copy');}
     });

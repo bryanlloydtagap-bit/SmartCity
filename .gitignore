@@ -72,6 +72,16 @@ php_errors.log
 /smartcity_db_export*.sql
 /database_export*.sql
 
+# Local device secrets and calibration files (copy from *.example.*)
+/vision_service/config.json
+/firmware/esp32_cam/config.h
+/firmware/esp32_arm/config.h
+/firmware/esp32_sensor_node/config.h
+
+# Python bytecode caches
+__pycache__/
+*.pyc
+
 #-------------------------
 # User Guide Temp Files
 #-------------------------

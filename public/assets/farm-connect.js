@@ -88,16 +88,51 @@
     }));
   };
 
-  const cropHarvest = () => {
-    const scan = one('#scan-crops');
-    if (scan) scan.addEventListener('click', async () => { scan.disabled = true; try { await request('/api/crop/scan'); toast('Sample harvest estimates refreshed.'); location.reload(); } catch (error) { message(error.message, '#harvest-message'); scan.disabled = false; } });
-    all('.harvest-form').forEach(form => form.addEventListener('submit', async event => {
-      event.preventDefault(); const input = one('input[type="number"]', form); const quantity = Number(input.value);
-      if (! Number.isInteger(quantity) || quantity < 1) { message('Enter a specific number of kilograms to harvest.', '#harvest-message'); return; }
-      if (quantity > Number(form.dataset.ready)) { message('Enter a quantity at or below the ready estimate.', '#harvest-message'); return; }
-      try { await request('/api/harvests', { product_id: form.dataset.product, quantity }); message('Harvest confirmed. Inventory and monthly staff records have been updated.', '#harvest-message'); toast(quantity + ' kg harvest recorded.'); location.reload(); }
-      catch (error) { message(error.message, '#harvest-message'); }
-    }));
+  const robotVision = () => {
+    const harvest = one('#harvest-form');
+    if (harvest) harvest.addEventListener('submit', async event => {
+      event.preventDefault();
+      const form = event.currentTarget || harvest;
+      const productId = one('#harvest-product', form)?.value || '';
+      const quantity = Number(one('#harvest-quantity', form)?.value);
+      const source = one('#harvest-source', form)?.value === 'robot_pick' ? 'robot_pick' : 'manual';
+      if (!productId) { message('Choose a vegetable before recording the picked crop.', '#harvest-message'); return; }
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 500) { message('Enter a whole number of kilograms between 1 and 500.', '#harvest-message'); return; }
+      const button = one('button[type="submit"]', form); if (button) button.disabled = true;
+      const payload = { product_id: productId, quantity, source };
+      if (source === 'robot_pick' && form.dataset.decisionId) payload.decision_id = form.dataset.decisionId;
+      try {
+        await request('/api/harvests', payload);
+        message('Picked crop recorded. Inventory and monthly staff reports have been updated.', '#harvest-message');
+        one('#harvest-message')?.classList.add('success-copy');
+        toast(quantity + ' kg harvest recorded.');
+        window.setTimeout(() => location.reload(), 900);
+      } catch (error) { message(error.message, '#harvest-message'); if (button) button.disabled = false; }
+    });
+    one('#robot-estop')?.addEventListener('click', async event => {
+      const button = event.currentTarget; if (button.disabled) return; button.disabled = true;
+      try {
+        const result = await request('/api/robot/emergency-stop', {});
+        toast(result.arm_notified ? 'Emergency stop activated and sent to the robot arm.' : 'Emergency stop activated. Robot arm movement is locked out.');
+        location.reload();
+      } catch (error) { message(error.message, '#robot-message'); toast(error.message); button.disabled = false; }
+    });
+    one('#robot-reset-stop')?.addEventListener('click', async event => {
+      const button = event.currentTarget; if (button.disabled) return; button.disabled = true;
+      try {
+        const result = await request('/api/robot/reset-stop', {});
+        toast(result.arm_notified ? 'Emergency stop reset and the robot arm was notified.' : 'Emergency stop reset.');
+        location.reload();
+      } catch (error) { message(error.message, '#robot-message'); toast(error.message); button.disabled = false; }
+    });
+    one('#robot-simulate')?.addEventListener('click', async event => {
+      const button = event.currentTarget; if (button.disabled) return; button.disabled = true;
+      try {
+        const result = await request('/api/robot/simulate', {});
+        toast(result.simulated ? 'Simulated detection validated and logged as a simulated pick.' : 'Simulated detection processed.');
+        location.reload();
+      } catch (error) { message(error.message, '#robot-message'); toast(error.message); button.disabled = false; }
+    });
   };
 
   const inventory = () => {
@@ -211,16 +246,5 @@
     catch (error) { message(error.message, '#orders-message'); select.disabled = false; }
   }));
 
-  const wasteTasks = () => {
-    if (one('.facility-panel')) return;
-    document.addEventListener('click', async event => {
-      const button = event.target.closest('[data-waste-update]'); if (!button) return;
-      const id = button.dataset.wasteUpdate; const select = one('.task-status[data-bin="' + CSS.escape(id) + '"]'); button.disabled = true;
-      try { await request('/api/waste/' + encodeURIComponent(id) + '/status', { status: select?.value || 'Assigned' }); toast('Farm-waste task updated.'); location.reload(); }
-      catch (error) { toast(error.message); button.disabled = false; }
-    });
-  };
-
-  window.FarmConnect = { catalog, cropHarvest, inventory, orders };
-  wasteTasks();
+  window.FarmConnect = { catalog, robotVision, inventory, orders };
 })();

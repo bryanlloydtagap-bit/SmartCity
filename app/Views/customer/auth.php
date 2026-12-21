@@ -19,7 +19,7 @@
       <h2>Smarter farming,<br>one field at a time.</h2>
       <p>Browse vegetables, place orders or reservations, and receive farm availability updates.</p>
       <div class="feature"><i>~</i><div><b>Smart irrigation</b>Soil moisture drives automatic watering.</div></div>
-      <div class="feature"><i>◉</i><div><b>Live farm conditions</b>Soil, greenhouse and water readings in real time.</div></div>
+      <div class="feature"><i>◉</i><div><b>Live farm conditions</b>Soil, environment and water readings in real time.</div></div>
       <div class="feature"><i>⌂</i><div><b>Alerts that matter</b>Get notified the moment something needs attention.</div></div>
     </div>
     <div class="side-foot">LOCAL PROTOTYPE · SIMULATED SENSORS</div>

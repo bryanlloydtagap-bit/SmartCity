@@ -28,17 +28,20 @@
   const showError = (target, message) => { const node = typeof target === 'string' ? one(target) : target; if (node) node.textContent = message; else toast(message); };
   const statusClass = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const metrics = state => {
-    const bins = Object.values(state.waste?.bins || {});
-    const needsCollection = bins.filter(bin => bin.status !== 'Clear' && bin.status !== 'Collected').length;
     const unread = (state.notifications || []).filter(item => !item.read).length;
+    const robot = state.robot || {};
+    const openOrders = (state.orders || []).filter(order => !['Completed', 'Cancelled'].includes(order.status)).length;
+    const healthDevices = Array.isArray(state.deviceHealth?.devices) ? state.deviceHealth.devices : [];
+    const devicesOnline = healthDevices.filter(device => device.online).length;
     return [
       ['SOIL MOISTURE', (state.irrigation?.moisture ?? '—') + '%', 'S'],
       ['AIR TEMPERATURE', (state.environment?.temperature ?? '—') + ' °C', 'E'],
       ['WATER LEVEL', (state.flood?.level ?? '—') + '%', 'W'],
-      ['WASTE TASKS OPEN', needsCollection, '♧'],
-      ['GREENHOUSE TEMP', (state.greenhouse?.temperature ?? '—') + ' °C', 'G'],
-      ['READY TO HARVEST', Object.values(state.crop_harvest?.readiness || {}).reduce((sum, crop) => sum + Number(crop.ready || 0), 0), '◉'],
+      ['ROBOT ARM', robot.emergency_stop ? 'E-STOP' : String(robot.arm_state || 'idle'), 'R'],
+      ['CAMERA HEARTBEAT', robot.camera_connected ? 'Online' : 'Offline', 'C'],
+      ['DEVICES ONLINE', devicesOnline, 'D'],
       ['IRRIGATION PUMP', state.irrigation?.pump ? 'Running' : 'Off', 'I'],
+      ['OPEN CUSTOMER REQUESTS', openOrders, '▣'],
       ['UNREAD ALERTS', unread, 'N']
     ];
   };
@@ -53,13 +56,30 @@
   };
   const renderServiceStatus = state => {
     const target = one('#service-status'); if (!target) return;
+    const robot = state.robot || {};
+    const health = state.deviceHealth || {};
+    const healthDevices = Array.isArray(health.devices) ? health.devices : [];
+    const onlineDevices = healthDevices.filter(device => device.online).length;
+    const offlineDevices = healthDevices.length - onlineDevices;
+    const staleModules = Object.entries(health.modules || {}).filter(([, meta]) => meta && meta.stale).map(([name]) => name);
+    let devicesCopy = 'No devices provisioned';
+    if (healthDevices.length > 0) {
+      devicesCopy = onlineDevices + ' / ' + healthDevices.length + ' online';
+    }
+    if (staleModules.length > 0) {
+      devicesCopy += (devicesCopy ? ' · ' : '') + 'stale: ' + staleModules.join(', ');
+    }
+    let devicesDot = 'success';
+    if (healthDevices.length === 0 && staleModules.length === 0) devicesDot = 'info';
+    else if (offlineDevices > 0) devicesDot = 'danger';
+    else if (staleModules.length > 0) devicesDot = 'warning';
     const rows = [
       ['Water resources', state.flood?.pump ? 'Pump active' : (state.flood?.level >= state.flood?.warn ? 'Water warning' : 'Normal'), state.flood?.alarm ? 'danger' : 'success'],
-      ['Farm waste', Object.values(state.waste?.bins || {}).filter(bin => bin.status !== 'Clear' && bin.status !== 'Collected').length + ' open tasks', 'warning'],
       ['Soil & environment', (state.environment?.temperature ?? '—') + ' °C, ' + (state.environment?.humidity ?? '—') + '% RH', 'info'],
-      ['Greenhouse', state.greenhouse?.fan ? 'Ventilation active' : 'Conditions stable', 'info'],
-      ['Crop harvest readiness', Object.values(state.crop_harvest?.readiness || {}).reduce((sum, crop) => sum + Number(crop.ready || 0), 0) + ' ready to harvest', 'info'],
-      ['Smart irrigation', state.irrigation?.pump ? 'Pump active' : 'Standby', 'success']
+      ['Smart irrigation', state.irrigation?.pump ? 'Pump active' : 'Standby', 'success'],
+      ['Robot arm', robot.emergency_stop ? 'Emergency stop active' : String(robot.arm_state || 'idle'), robot.emergency_stop ? 'danger' : (robot.arm_state === 'fault' ? 'warning' : 'info')],
+      ['Crop vision camera', robot.camera_connected ? 'Heartbeat online' : 'No heartbeat yet', robot.camera_connected ? 'success' : 'warning'],
+      ['Devices', devicesCopy, devicesDot]
     ];
     target.innerHTML = rows.map(row => '<div class="service-status-row"><span class="status-dot ' + row[2] + '"></span><span>' + escapeHtml(row[0]) + '</span><b>' + escapeHtml(row[1]) + '</b></div>').join('');
   };
@@ -83,16 +103,7 @@
     else window.setInterval(() => refresh(false), 10000);
   };
 
-  const renderTasks = state => {
-    const target = one('#personnel-tasks'); if (!target) return;
-    const bins = Object.values(state.waste?.bins || {});
-    target.innerHTML = bins.length ? bins.map(bin => '<article class="task-row"><div class="task-icon">♧</div><div class="task-main"><b>' + escapeHtml(bin.name) + '</b><span>' + escapeHtml(bin.fill) + '% full</span></div><span class="status-badge ' + escapeHtml(statusClass(bin.status)) + '">' + escapeHtml(bin.status) + '</span><select class="form-select form-select-sm task-status" data-bin="' + escapeHtml(bin.id) + '"><option>Assigned</option><option>In Progress</option><option>Collected</option></select><button class="btn btn-sm btn-outline-primary" data-waste-update="' + escapeHtml(bin.id) + '">Update</button></article>').join('') : '<div class="empty-state">No collection tasks are assigned to your account.</div>';
-  };
-  const personnel = () => {
-    let state = window.CITY_INITIAL || {};
-    renderTasks(state);
-    window.setInterval(async () => { try { const result = await api('/api/tick', {}); state = result.state; renderTasks(state); } catch (error) { showError(null, error.message); } }, 5000);
-  };
+  const personnel = () => dashboard();
 
   let facilityChart;
   const renderFacilityChart = (module, state) => {
@@ -117,48 +128,6 @@
         else node.textContent = typeof value === 'boolean' ? (value ? 'Active' : 'Off') : String(value);
       }
     });
-    const assignModal = one('#assign-waste-modal');
-    if (assignModal) {
-      const rebuildAssignList = () => {
-        const list = one('#assign-staff-list');
-        if (!list) return;
-        const staff = JSON.parse(localStorage.getItem('farmconnect:staff') || '[]').filter(u => u.role === 'personnel' && u.active);
-        if (staff.length === 0) { list.innerHTML = '<div class="empty-state">No staff accounts available.</div>'; return; }
-        list.innerHTML = staff.map(u => '<button type="button" class="staff-pick" data-staff-id="' + escapeHtml(u.id) + '"><span class="staff-avatar">' + escapeHtml(String(u.name || '?')[0].toUpperCase()) + '</span><span class="staff-pick-info"><b>' + escapeHtml(u.name) + '</b><small>' + escapeHtml(u.department) + ' · @' + escapeHtml(u.username) + '</small></span><span class="staff-pick-check">✓</span></button>').join('');
-      };
-      let selectedStaffId = '';
-      const selectAssignedStaff = staffId => {
-        selectedStaffId = staffId || '';
-        const hidden = one('#assign-staff-id'); if (hidden) hidden.value = selectedStaffId;
-        all('.staff-pick', one('#assign-staff-list')).forEach(btn => btn.classList.toggle('is-selected', btn.dataset.staffId === selectedStaffId));
-      };
-      assignModal.addEventListener('click', event => {
-        const pick = event.target.closest('[data-staff-id]');
-        if (pick) selectAssignedStaff(pick.dataset.staffId);
-      });
-      assignModal.addEventListener('show.bs.modal', event => {
-        const btn = event.relatedTarget;
-        if (!btn) return;
-        if (one('#assign-bin-id')) one('#assign-bin-id').value = btn.dataset.binId || '';
-        const title = one('#assign-waste-title'); if (title) title.textContent = btn.dataset.binName || 'Assign Staff Member';
-        rebuildAssignList();
-        selectAssignedStaff(btn.dataset.currentAssignee || '');
-        showError('#assign-waste-message', '');
-      });
-      window.addEventListener('storage', rebuildAssignList);
-      one('#save-waste-assign')?.addEventListener('click', async () => {
-        const binId = one('#assign-bin-id')?.value;
-        const staffId = selectedStaffId || null;
-        if (!binId) return;
-        try {
-          await api('/api/waste/' + encodeURIComponent(binId) + '/assign', { user_id: staffId });
-          toast('Staff assigned successfully.');
-          window.location.reload();
-        } catch (error) {
-          showError('#assign-waste-message', error.message);
-        }
-      });
-    }
     document.addEventListener('click', async event => {
       const command = event.target.closest('[data-command]');
       if (command) {
@@ -196,7 +165,7 @@
     const form=one('#settings-form'); if (!form) return;
     form.addEventListener('submit',async event=>{
       event.preventDefault(); const message=one('#settings-message');
-      const data={simulation_enabled:one('#simulation-enabled').value==='true',tick_seconds:Number(one('#tick-seconds').value),flood:{safe:Number(one('#flood-safe').value),warn:Number(one('#flood-warn').value),critical:Number(one('#flood-critical').value)},waste:{threshold:Number(one('#waste-threshold').value)},irrigation:{minimum:Number(one('#soil-min').value),stop_at:Number(one('#soil-stop').value)}};
+      const data={simulation_enabled:one('#simulation-enabled').value==='true',tick_seconds:Number(one('#tick-seconds').value),flood:{safe:Number(one('#flood-safe').value),warn:Number(one('#flood-warn').value),critical:Number(one('#flood-critical').value)},irrigation:{minimum:Number(one('#soil-min').value),stop_at:Number(one('#soil-stop').value)}};
       try { await api('/api/settings',data); showError(message,'Settings saved.'); message.classList.add('success-copy'); toast('Settings saved.'); }
       catch(error){showError(message,error.message);message.classList.remove('success-copy');}
     });

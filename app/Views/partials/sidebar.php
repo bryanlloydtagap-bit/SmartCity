@@ -6,17 +6,15 @@
         <?php if (session('role') === 'admin'): ?>
             <div class="nav-label">FARM APPLICATIONS</div>
             <a href="/facilities/smart-irrigation"><span>⌁</span>Smart irrigation</a>
-            <a href="/facilities/soil-environment"><span>◉</span>Soil & environment</a>
+            <a href="/facilities/soil-environment"><span>◉</span>Soil &amp; environment</a>
             <a href="/facilities/water-resource"><span>≈</span>Water resources</a>
-            <a href="/facilities/farm-waste"><span>♧</span>Farm waste</a>
-            <a href="/facilities/greenhouse"><span>♧</span>Greenhouse</a>
-            <a href="/crop-harvest"><span>◉</span>Crop harvest readiness</a>
+            <a href="/crop-vision"><span>◉</span>Crop vision &amp; robot</a>
+            <a href="/devices"><span>⛁</span>IoT Devices</a>
             <a href="/inventory"><span>▤</span>Vegetable inventory</a>
             <a href="/orders"><span>▣</span>Customer orders</a>
         <?php else: ?>
             <div class="nav-label">ASSIGNED</div>
-            <a href="/farm-waste#tasks"><span>♧</span>Farm Tasks</a>
-            <a href="/crop-harvest"><span>◉</span>Harvest readiness</a>
+            <a href="/crop-vision"><span>◉</span>Crop vision &amp; robot</a>
             <a href="/staff/inventory"><span>▤</span>Vegetable inventory</a>
             <a href="/staff/orders"><span>▣</span>Process orders</a>
         <?php endif ?>

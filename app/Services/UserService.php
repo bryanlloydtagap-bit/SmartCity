@@ -55,8 +55,6 @@ final class UserService
             if (! isset($state['users'][$id])) return ['ok' => false, 'error' => 'User not found.'];
             if (! $active && $state['users'][$id]['role'] === 'admin' && count(array_filter($state['users'], static fn ($user): bool => $user['role'] === 'admin' && $user['active'])) <= 1) return ['ok' => false, 'error' => 'At least one active administrator is required.'];
             $state['users'][$id]['active'] = $active;
-            foreach ($state['waste']['bins'] as &$bin) if ($bin['assigned_to'] === $id && ! $active) $bin['assigned_to'] = null;
-            unset($bin);
             StateEvents::activity($state, 'Account ' . $state['users'][$id]['username'] . ($active ? ' activated.' : ' deactivated.'), 'users');
             return ['ok' => true];
         });

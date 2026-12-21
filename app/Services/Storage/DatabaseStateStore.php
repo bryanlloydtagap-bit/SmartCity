@@ -22,11 +22,18 @@ use Throwable;
  */
 final class DatabaseStateStore implements StateStore
 {
-    private const MODULE_KEYS = ['flood', 'irrigation', 'environment', 'greenhouse'];
+    private const MODULE_KEYS = ['flood', 'irrigation', 'environment'];
+
+    /**
+     * Authoritative schema tables. Legacy waste and crop-readiness tables
+     * have been fully removed; the schema now contains only the 11 active tables.
+     * The IoT tables (devices, sensor_readings, device_commands) are
+     * additive and created by the schema bootstrap if missing.
+     */
     private const REQUIRED_TABLES = [
-        'crop_readiness', 'harvests', 'module_history', 'orders', 'order_payments', 'products',
-        'product_price_history', 'product_subscriptions', 'system_settings', 'users', 'waste_bins',
-        'waste_collection_history',
+        'harvests', 'orders', 'order_payments', 'products',
+        'product_price_history', 'product_subscriptions', 'system_settings', 'users',
+        'devices', 'sensor_readings', 'device_commands',
     ];
 
     private ?\mysqli $conn = null;
@@ -67,7 +74,7 @@ final class DatabaseStateStore implements StateStore
     // Connection + schema bootstrap
     // ------------------------------------------------------------------
 
-    private function connection(): \mysqli
+    private function getConnection(): \mysqli
     {
         if ($this->conn instanceof \mysqli) {
             return $this->conn;
@@ -92,6 +99,11 @@ final class DatabaseStateStore implements StateStore
         $this->conn = $mysqli;
 
         return $this->conn;
+    }
+
+    public function connection(): ?\mysqli
+    {
+        return $this->conn ?? $this->getConnection();
     }
 
     private function createDatabase(): void
@@ -199,12 +211,11 @@ final class DatabaseStateStore implements StateStore
             return null;
         }
 
-        unset($state['parking'], $state['traffic'], $state['streetlights']);
+        unset($state['parking'], $state['traffic'], $state['streetlights'], $state['waste'], $state['greenhouse'], $state['crop_harvest']);
 
         $state['environment'] ??= ['temperature' => 26.4, 'humidity' => 68, 'history' => []];
-        $state['greenhouse'] ??= ['temperature' => 27.1, 'humidity' => 72, 'light' => 64, 'fan' => false, 'history' => []];
         $state['products'] ??= self::defaultProducts();
-        $state['crop_harvest'] ??= self::defaultCropReadiness();
+        $state['robot'] = self::defaultRobot();
         $state['harvests'] ??= [];
         $state['orders'] ??= [];
         $state['subscriptions'] ??= [];
@@ -233,10 +244,12 @@ final class DatabaseStateStore implements StateStore
             if (($user['username'] === 'staff') && ($user['name'] === 'Agricultural Personnel')) $user['name'] = 'Farmer/Staff';
             if (($user['username'] === 'resident') && ($user['name'] === 'Demo Resident')) $user['name'] = 'Customer';
             if (($user['username'] === 'resident') && ($user['name'] === 'Community Member')) $user['name'] = 'Customer';
-            if (($user['department'] ?? '') === 'Waste Management') $user['department'] = 'Farm Waste';
+            if (($user['department'] ?? '') === 'Waste Management') $user['department'] = 'Farm Operations';
+            if (($user['department'] ?? '') === 'Farm Waste') $user['department'] = 'Farm Operations';
+            if (($user['department'] ?? '') === 'Greenhouse Management') $user['department'] = 'Farm Operations';
+            if (($user['department'] ?? '') === 'Greenhouse') $user['department'] = 'Farm Operations';
             if (($user['department'] ?? '') === 'Public') $user['department'] = 'Community';
             if (in_array(($user['department'] ?? ''), ['Flood Control', 'Traffic Management', 'Streetlight Management'], true)) $user['department'] = 'Farm Monitoring';
-            if (($user['department'] ?? '') === 'Greenhouse Management') $user['department'] = 'Greenhouse';
         }
         unset($user);
 
@@ -250,15 +263,15 @@ final class DatabaseStateStore implements StateStore
             'users' => [],
             'settings' => ['simulation_enabled' => true, 'tick_seconds' => 5],
             'flood' => ['level' => 34, 'warn' => 60, 'critical' => 82, 'safe' => 40, 'pump' => false, 'auto' => true, 'alarm' => false, 'history' => []],
-            'waste' => ['threshold' => 80, 'bins' => [], 'history' => []],
             'irrigation' => ['moisture' => 56, 'minimum' => 30, 'stop_at' => 62, 'pump' => false, 'auto' => true, 'water_litres' => 0, 'history' => []],
             'environment' => ['temperature' => 26.4, 'humidity' => 68, 'history' => []],
-            'greenhouse' => ['temperature' => 27.1, 'humidity' => 72, 'light' => 64, 'fan' => false, 'history' => []],
             'products' => [],
-            'crop_harvest' => self::defaultCropReadiness(),
+            'robot' => self::defaultRobot(),
             'harvests' => [],
             'orders' => [],
             'subscriptions' => [],
+            'devices' => [],
+            'device_commands' => [],
             'notifications' => $this->loadNotifications(),
             'activity' => $this->loadActivityLog(),
         ];
@@ -279,23 +292,20 @@ final class DatabaseStateStore implements StateStore
                 case 'settings':
                     $state['settings'] = $decoded;
                     break;
-                case 'crop_camera':
-                    $state['crop_harvest']['camera_connected'] = (bool) ($decoded['camera_connected'] ?? false);
-                    $state['crop_harvest']['last_scan'] = $decoded['last_scan'] ?? date(DATE_ATOM);
-                    break;
                 case 'last_tick':
                     $state['last_tick'] = $decoded['last_tick'] ?? null;
                     break;
-                case 'waste':
-                    $state['waste'] = [
-                        'threshold' => (int) ($decoded['threshold'] ?? 80),
-                        'bins' => $state['waste']['bins'],
-                        'history' => $state['waste']['history'],
-                    ];
+                case 'robot':
+                    $state['robot'] = array_merge(self::defaultRobot(), $decoded);
                     break;
                 default:
                     if (in_array($row['key_name'], self::MODULE_KEYS, true) && is_array($state[$row['key_name']] ?? null)) {
-                        $decoded['history'] = $state[$row['key_name']]['history'];
+                        // Trust the history from the JSON document (capped at 40 entries)
+                        $decoded['history'] = array_slice(
+                            is_array($decoded['history'] ?? null) ? $decoded['history'] : [],
+                            0,
+                            40
+                        );
                         $state[$row['key_name']] = $decoded;
                     }
             }
@@ -348,28 +358,6 @@ final class DatabaseStateStore implements StateStore
             }
         }
         unset($product);
-
-        // ---- waste bins (+ collection history, oldest first) -----------------
-        $result = $conn->query('SELECT id, name, fill_percent, status, assigned_to, updated_at FROM waste_bins ORDER BY display_order, id');
-        while ($row = $result->fetch_assoc()) {
-            $state['waste']['bins'][$row['id']] = [
-                'id' => $row['id'],
-                'name' => $row['name'],
-                'fill' => (int) $row['fill_percent'],
-                'status' => $row['status'],
-                'assigned_to' => $row['assigned_to'],
-                'updated_at' => $row['updated_at'],
-            ];
-        }
-
-        $result = $conn->query('SELECT bin_id, status, collected_at, user_id FROM waste_collection_history ORDER BY id');
-        while ($row = $result->fetch_assoc()) {
-            $entry = ['bin' => $row['bin_id'], 'status' => $row['status'], 'time' => $row['collected_at']];
-            if ($row['user_id'] !== null) {
-                $entry['user_id'] = $row['user_id'];
-            }
-            $state['waste']['history'][] = $entry;
-        }
 
         // ---- orders (+ payments), newest first -------------------------------
         $result = $conn->query('SELECT o.id, o.reference, o.product_id, p.name AS product_name, o.quantity, o.unit, o.unit_price, o.total, o.type, o.customer_id, u.name AS customer_name, o.status, o.placed_at, o.updated_by, o.updated_at, o.cancelled_by, o.cancelled_at FROM orders o LEFT JOIN products p ON p.id = o.product_id LEFT JOIN users u ON u.id = o.customer_id ORDER BY o.display_order, o.id');
@@ -431,40 +419,56 @@ final class DatabaseStateStore implements StateStore
             $state['subscriptions'][$row['user_id']][] = $row['product_id'];
         }
 
-        // ---- crop readiness ----------------------------------------------------
-        $result = $conn->query('SELECT product_id, ready_percent, almost_percent, not_ready_percent FROM crop_readiness');
-        while ($row = $result->fetch_assoc()) {
-            $state['crop_harvest']['readiness'][$row['product_id']] = [
-                'ready' => (int) $row['ready_percent'],
-                'almost' => (int) $row['almost_percent'],
-                'not_ready' => (int) $row['not_ready_percent'],
-            ];
-        }
-
-        // ---- harvests, newest first ---------------------------------------------
-        $result = $conn->query('SELECT id, product_id, quantity, staff_id, harvested_at FROM harvests ORDER BY display_order, id');
+        // ---- harvests (+ joined product/staff labels), newest first -----------
+        $result = $conn->query('SELECT h.id, h.product_id, p.name AS product_name, p.unit, h.quantity, h.staff_id, u.name AS staff_name, h.harvested_at FROM harvests h LEFT JOIN products p ON p.id = h.product_id LEFT JOIN users u ON u.id = h.staff_id ORDER BY h.display_order, h.id');
         while ($row = $result->fetch_assoc()) {
             $state['harvests'][] = [
                 'id' => $row['id'],
                 'product_id' => $row['product_id'],
+                'product_name' => $row['product_name'] ?? $row['product_id'],
+                'unit' => $row['unit'] ?? 'kg',
                 'quantity' => (int) $row['quantity'],
                 'staff_id' => $row['staff_id'],
+                'staff_name' => $row['staff_name'] ?? 'Farm staff',
                 'harvested_at' => $row['harvested_at'],
             ];
         }
 
-        // ---- module telemetry histories (stored oldest first) --------------------
-        $result = $conn->query('SELECT module, reading FROM module_history ORDER BY id');
+        // ---- devices -----------------------------------------------------------
+        $result = $conn->query('SELECT id, name, type, module, location, token_hash, active, last_seen_at, last_ip, firmware, metadata, display_order FROM devices ORDER BY display_order, id');
         while ($row = $result->fetch_assoc()) {
-            $reading = json_decode($row['reading'], true);
-            if (is_array($reading) && is_array($state[$row['module']]['history'] ?? null)) {
-                array_unshift($state[$row['module']]['history'], $reading);
-            }
+            $state['devices'][$row['id']] = [
+                'id' => $row['id'],
+                'name' => $row['name'],
+                'type' => $row['type'],
+                'module' => $row['module'],
+                'location' => $row['location'],
+                'token_hash' => $row['token_hash'],
+                'active' => (bool) $row['active'],
+                'last_seen_at' => $row['last_seen_at'],
+                'last_ip' => $row['last_ip'],
+                'firmware' => $row['firmware'],
+                'metadata' => $row['metadata'],
+                'display_order' => (int) $row['display_order'],
+            ];
         }
-        foreach (self::MODULE_KEYS as $module) {
-            if (is_array($state[$module]['history'] ?? null)) {
-                $state[$module]['history'] = array_slice($state[$module]['history'], 0, 40);
-            }
+
+        // ---- device commands (outbox, chronological) ---------------------------
+        $result = $conn->query('SELECT id, device_id, module, action, payload, status, created_at, delivered_at, acked_at, expires_at, result FROM device_commands ORDER BY created_at, id');
+        while ($row = $result->fetch_assoc()) {
+            $state['device_commands'][$row['id']] = [
+                'id' => $row['id'],
+                'device_id' => $row['device_id'],
+                'module' => $row['module'],
+                'action' => $row['action'],
+                'payload' => $row['payload'],
+                'status' => $row['status'],
+                'created_at' => $row['created_at'],
+                'delivered_at' => $row['delivered_at'],
+                'acked_at' => $row['acked_at'],
+                'expires_at' => $row['expires_at'],
+                'result' => $row['result'],
+            ];
         }
 
         return $state;
@@ -476,6 +480,10 @@ final class DatabaseStateStore implements StateStore
 
     private function persist(\mysqli $conn, array $state): void
     {
+        // Keep at most the newest 200 finalized (acked/failed/expired) commands
+        // per device; pending/delivered commands are always retained. Silent.
+        \App\Services\DeviceCommandService::pruneFinalizedCommands($state);
+
         // ---- users ---------------------------------------------------------
         $upsert = $conn->prepare('INSERT INTO users (id, username, name, role, department, active, password, display_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE username = VALUES(username), name = VALUES(name), role = VALUES(role), department = VALUES(department), active = VALUES(active), password = VALUES(password), display_order = VALUES(display_order)');
         $position = 0;
@@ -508,24 +516,7 @@ final class DatabaseStateStore implements StateStore
             }
         }
 
-        // ---- waste bins + collection history -----------------------------------
-        // Note: fill_percent is the new column name, mapped to fill in state array
-        $upsert = $conn->prepare('INSERT INTO waste_bins (id, name, fill_percent, status, assigned_to, updated_at, display_order) VALUES (?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name), fill_percent = VALUES(fill_percent), status = VALUES(status), assigned_to = VALUES(assigned_to), updated_at = VALUES(updated_at), display_order = VALUES(display_order)');
-        $position = 0;
-        foreach (($state['waste']['bins'] ?? []) as $bin) {
-            $this->execute($upsert, [
-                $bin['id'], $bin['name'], (int) ($bin['fill'] ?? 0), $bin['status'] ?? 'Clear',
-                $bin['assigned_to'] ?? null, $bin['updated_at'] ?? null, $position++,
-            ]);
-        }
-        $this->deleteMissing($conn, 'waste_bins', array_keys($state['waste']['bins'] ?? []));
-
-        $conn->query('DELETE FROM waste_collection_history');
-        // Note: bin_name renamed to bin_id, time renamed to collected_at in v2 schema
-        $insert = $conn->prepare('INSERT INTO waste_collection_history (bin_id, status, collected_at, user_id) VALUES (?, ?, ?, ?)');
-        foreach (($state['waste']['history'] ?? []) as $entry) {
-            $this->execute($insert, [$entry['bin'], $entry['status'], $entry['time'], $entry['user_id'] ?? null]);
-        }
+        // Legacy waste/readiness tables have been removed from the schema.
 
         // ---- orders + payments --------------------------------------------------------
         // Note: denormalized columns (product_name, customer_name, updated_by_name, updated_by_role, cancelled_by_name, cancelled_role) removed in v2
@@ -567,18 +558,6 @@ final class DatabaseStateStore implements StateStore
             }
         }
 
-        // ---- crop readiness -----------------------------------------------------------
-        // Note: ready/almost/not_ready renamed to ready_percent/almost_percent/not_ready_percent in v2 schema
-        $upsert = $conn->prepare('INSERT INTO crop_readiness (product_id, ready_percent, almost_percent, not_ready_percent) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE ready_percent = VALUES(ready_percent), almost_percent = VALUES(almost_percent), not_ready_percent = VALUES(not_ready_percent)');
-        foreach (($state['crop_harvest']['readiness'] ?? []) as $productId => $readiness) {
-            if (! isset($state['products'][$productId])) {
-                continue;
-            }
-            $this->execute($upsert, [
-                (string) $productId, (int) ($readiness['ready'] ?? 0), (int) ($readiness['almost'] ?? 0), (int) ($readiness['not_ready'] ?? 0),
-            ]);
-        }
-
         // ---- harvests -------------------------------------------------------------------
         // Note: denormalized columns (product_name, staff_name) removed in v2 schema
         $upsert = $conn->prepare('INSERT INTO harvests (id, product_id, quantity, staff_id, harvested_at, display_order) VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE product_id = VALUES(product_id), quantity = VALUES(quantity), staff_id = VALUES(staff_id), harvested_at = VALUES(harvested_at), display_order = VALUES(display_order)');
@@ -591,36 +570,61 @@ final class DatabaseStateStore implements StateStore
         }
         $this->deleteMissing($conn, 'harvests', array_column($state['harvests'] ?? [], 'id'));
 
-        // ---- module telemetry histories (newest first -> stored oldest first) ---------------
-        $conn->query('DELETE FROM module_history');
-        $insert = $conn->prepare('INSERT INTO module_history (module, reading) VALUES (?, ?)');
-        foreach (self::MODULE_KEYS as $module) {
-            $history = $state[$module]['history'] ?? [];
-            if (! is_array($history)) {
-                continue;
-            }
-            foreach (array_reverse($history) as $reading) {
-                $this->execute($insert, [$module, json_encode($reading, JSON_UNESCAPED_SLASHES)]);
-            }
+        // ---- devices --------------------------------------------------------------------------
+        $upsert = $conn->prepare('INSERT INTO devices (id, name, type, module, location, token_hash, active, last_seen_at, last_ip, firmware, metadata, display_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name), type = VALUES(type), module = VALUES(module), location = VALUES(location), token_hash = VALUES(token_hash), active = VALUES(active), last_seen_at = VALUES(last_seen_at), last_ip = VALUES(last_ip), firmware = VALUES(firmware), metadata = VALUES(metadata), display_order = VALUES(display_order)');
+        $position = 0;
+        foreach (($state['devices'] ?? []) as $device) {
+            $this->execute($upsert, [
+                $device['id'], $device['name'], $device['type'], $device['module'] ?? null,
+                $device['location'] ?? null, $device['token_hash'],
+                (int) ($device['active'] ?? true), $device['last_seen_at'] ?? null,
+                $device['last_ip'] ?? null, $device['firmware'] ?? null,
+                $device['metadata'] ?? null, $position++,
+            ]);
         }
+        $this->deleteMissing($conn, 'devices', array_keys($state['devices'] ?? []));
+
+        // ---- device commands (outbox) ------------------------------------------------------
+        $upsert = $conn->prepare('INSERT INTO device_commands (id, device_id, module, action, payload, status, created_at, delivered_at, acked_at, expires_at, result) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE device_id = VALUES(device_id), module = VALUES(module), action = VALUES(action), payload = VALUES(payload), status = VALUES(status), created_at = VALUES(created_at), delivered_at = VALUES(delivered_at), acked_at = VALUES(acked_at), expires_at = VALUES(expires_at), result = VALUES(result)');
+        foreach (($state['device_commands'] ?? []) as $command) {
+            $payload = $command['payload'] ?? null;
+            if (is_array($payload)) {
+                $payload = json_encode($payload, JSON_UNESCAPED_SLASHES);
+            }
+            $resultValue = $command['result'] ?? null;
+            if (is_array($resultValue)) {
+                $resultValue = json_encode($resultValue, JSON_UNESCAPED_SLASHES);
+            }
+            $this->execute($upsert, [
+                $command['id'],
+                $command['device_id'],
+                $command['module'],
+                $command['action'],
+                $payload,
+                $command['status'] ?? 'pending',
+                $command['created_at'],
+                $command['delivered_at'] ?? null,
+                $command['acked_at'] ?? null,
+                $command['expires_at'] ?? null,
+                $resultValue,
+            ]);
+        }
+        $this->deleteMissing($conn, 'device_commands', array_keys($state['device_commands'] ?? []));
 
         // ---- settings & module JSON documents ------------------------------------------------
-        $conn->query("DELETE FROM system_settings WHERE key_name IN ('parking_barrier', 'traffic', 'streetlights')");
+        $conn->query("DELETE FROM system_settings WHERE key_name IN ('parking_barrier', 'traffic', 'streetlights', 'waste', 'greenhouse', 'crop_camera')");
         $upsertSetting = $conn->prepare('INSERT INTO system_settings (key_name, key_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE key_value = VALUES(key_value)');
         $this->execute($upsertSetting, ['state', 'migrated']);
         $this->execute($upsertSetting, ['settings', json_encode($state['settings'] ?? [], JSON_UNESCAPED_SLASHES)]);
-        $this->execute($upsertSetting, ['crop_camera', json_encode([
-            'camera_connected' => (bool) ($state['crop_harvest']['camera_connected'] ?? false),
-            'last_scan' => $state['crop_harvest']['last_scan'] ?? date(DATE_ATOM),
-        ], JSON_UNESCAPED_SLASHES)]);
-        $this->execute($upsertSetting, ['waste', json_encode(['threshold' => $state['waste']['threshold'] ?? 80], JSON_UNESCAPED_SLASHES)]);
+        $this->execute($upsertSetting, ['robot', json_encode($state['robot'] ?? self::defaultRobot(), JSON_UNESCAPED_SLASHES)]);
 
         foreach (self::MODULE_KEYS as $module) {
             if (! isset($state[$module]) || ! is_array($state[$module])) {
                 continue;
             }
             $snapshot = $state[$module];
-            unset($snapshot['history']);
+            // Include history (capped at 40) in the module JSON document
+            $snapshot['history'] = array_slice($snapshot['history'] ?? [], 0, 40);
             $this->execute($upsertSetting, [$module, json_encode($snapshot, JSON_UNESCAPED_SLASHES)]);
         }
 
@@ -650,11 +654,11 @@ final class DatabaseStateStore implements StateStore
         }
 
         $path = $directory . DIRECTORY_SEPARATOR . 'activity.json';
-        $temporary = $path . '.tmp';
         $json = json_encode(array_slice($entries, 0, 80), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        if (! is_string($json) || file_put_contents($temporary, $json, LOCK_EX) === false || ! rename($temporary, $path)) {
+        if (! is_string($json)) {
             throw new RuntimeException('Unable to save the application activity log.');
         }
+        $this->writeJsonFile($path, $json, 'Unable to save the application activity log.');
     }
 
     private function loadNotifications(): array
@@ -689,10 +693,41 @@ final class DatabaseStateStore implements StateStore
         }
 
         $path = $directory . DIRECTORY_SEPARATOR . 'notifications.json';
-        $temporary = $path . '.tmp';
         $json = json_encode(array_slice($entries, 0, 100), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        if (! is_string($json) || file_put_contents($temporary, $json, LOCK_EX) === false || ! rename($temporary, $path)) {
+        if (! is_string($json)) {
             throw new RuntimeException('Unable to save application notifications.');
+        }
+        $this->writeJsonFile($path, $json, 'Unable to save application notifications.');
+    }
+
+    /**
+     * Write a JSON file atomically without failing on brief Windows file locks
+     * (antivirus scanners / concurrent readers can deny rename intermittently).
+     */
+    private function writeJsonFile(string $path, string $json, string $errorMessage): void
+    {
+        $existing = is_file($path) ? @file_get_contents($path) : false;
+        if ($existing === $json) {
+            return;
+        }
+
+        $temporary = $path . '.' . getmypid() . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        if (@file_put_contents($temporary, $json, LOCK_EX) === false) {
+            @unlink($temporary);
+            throw new RuntimeException($errorMessage);
+        }
+
+        for ($attempt = 0; $attempt < 8; $attempt++) {
+            if (@rename($temporary, $path)) {
+                return;
+            }
+            usleep(10_000 * ($attempt + 1));
+        }
+
+        $written = @file_put_contents($path, $json, LOCK_EX);
+        @unlink($temporary);
+        if ($written === false) {
+            throw new RuntimeException($errorMessage);
         }
     }
 
@@ -704,30 +739,22 @@ final class DatabaseStateStore implements StateStore
     {
         $users = [
             'admin-1' => ['id' => 'admin-1', 'username' => 'admin', 'name' => 'Farm Manager', 'role' => 'admin', 'department' => 'Administration', 'active' => true, 'password' => password_hash('admin123', PASSWORD_DEFAULT)],
-            'staff-1' => ['id' => 'staff-1', 'username' => 'staff', 'name' => 'Farmer/Staff', 'role' => 'personnel', 'department' => 'Farm Waste', 'active' => true, 'password' => password_hash('staff123', PASSWORD_DEFAULT)],
+            'staff-1' => ['id' => 'staff-1', 'username' => 'staff', 'name' => 'Farmer/Staff', 'role' => 'personnel', 'department' => 'Farm Operations', 'active' => true, 'password' => password_hash('staff123', PASSWORD_DEFAULT)],
             'resident-1' => ['id' => 'resident-1', 'username' => 'resident', 'name' => 'Customer', 'role' => 'resident', 'department' => 'Community', 'active' => true, 'password' => password_hash('resident123', PASSWORD_DEFAULT)],
         ];
-        $bins = [];
-        $fillLevels = [88, 57, 92, 45, 76, 86];
-        foreach (['North Crop Plot', 'Greenhouse Lane', 'Community Garden', 'Water Station', 'South Crop Plot', 'Farm Storage'] as $index => $name) {
-            $id = 'bin-' . ($index + 1);
-            $status = match ($index) { 0 => 'Pending', 2 => 'Assigned', 5 => 'In Progress', default => 'Clear' };
-            $bins[$id] = ['id' => $id, 'name' => $name, 'fill' => $fillLevels[$index], 'status' => $status, 'assigned_to' => in_array($index, [2, 5], true) ? 'staff-1' : null, 'updated_at' => date(DATE_ATOM)];
-        }
         return [
             'version' => 1,
             'users' => $users,
             'settings' => ['simulation_enabled' => true, 'tick_seconds' => 5],
             'flood' => ['level' => 34, 'warn' => 60, 'critical' => 82, 'safe' => 40, 'pump' => false, 'auto' => true, 'alarm' => false, 'history' => [['time' => date(DATE_ATOM), 'level' => 34]]],
-            'waste' => ['threshold' => 80, 'bins' => $bins, 'history' => []],
             'irrigation' => ['moisture' => 56, 'minimum' => 30, 'stop_at' => 62, 'pump' => false, 'auto' => true, 'water_litres' => 0, 'history' => []],
             'environment' => ['temperature' => 26.4, 'humidity' => 68, 'history' => []],
-            'greenhouse' => ['temperature' => 27.1, 'humidity' => 72, 'light' => 64, 'fan' => false, 'history' => []],
             'products' => self::defaultProducts(),
-            'crop_harvest' => self::defaultCropReadiness(),
+            'robot' => self::defaultRobot(),
             'harvests' => [],
             'orders' => [],
             'subscriptions' => [],
+            'devices' => [],
             'notifications' => $this->loadNotifications(),
             'activity' => $this->loadActivityLog(),
         ];
@@ -756,15 +783,21 @@ final class DatabaseStateStore implements StateStore
         return $products;
     }
 
-    private static function defaultCropReadiness(): array
+    private static function defaultRobot(): array
     {
-        return ['camera_connected' => false, 'last_scan' => date(DATE_ATOM), 'readiness' => [
-            'tomato' => ['ready' => 8, 'almost' => 5, 'not_ready' => 3],
-            'pechay' => ['ready' => 6, 'almost' => 4, 'not_ready' => 2],
-            'eggplant' => ['ready' => 3, 'almost' => 5, 'not_ready' => 4],
-            'cucumber' => ['ready' => 0, 'almost' => 4, 'not_ready' => 6],
-            'lettuce' => ['ready' => 2, 'almost' => 3, 'not_ready' => 5],
-        ]];
+        return [
+            'emergency_stop' => false,
+            'arm_state' => 'idle',
+            'camera_connected' => false,
+            'last_camera_seen' => null,
+            'last_decision' => null,
+            'decisions' => [],
+            'processed_ids' => [],
+            'last_pick_at' => null,
+            'last_stop_at' => null,
+            'stop_generation' => 0,
+            'updated_at' => null,
+        ];
     }
 
     // ------------------------------------------------------------------

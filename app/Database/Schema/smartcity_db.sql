@@ -22,20 +22,6 @@ SET time_zone = "+00:00";
 --
 
 -- --------------------------------------------------------
-
---
--- Table structure for table `crop_readiness`
---
-
-CREATE TABLE `crop_readiness` (
-  `product_id` varchar(50) NOT NULL,
-  `ready_percent` tinyint(3) UNSIGNED NOT NULL DEFAULT 0,
-  `almost_percent` tinyint(3) UNSIGNED NOT NULL DEFAULT 0,
-  `not_ready_percent` tinyint(3) UNSIGNED NOT NULL DEFAULT 0
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
-
 --
 -- Table structure for table `harvests`
 --
@@ -49,18 +35,6 @@ CREATE TABLE `harvests` (
   `staff_name` varchar(80) DEFAULT NULL,
   `harvested_at` varchar(40) NOT NULL,
   `display_order` int(11) NOT NULL DEFAULT 0
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
-
---
--- Table structure for table `module_history`
---
-
-CREATE TABLE `module_history` (
-  `id` int(10) UNSIGNED NOT NULL,
-  `module` varchar(20) NOT NULL,
-  `reading` text NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
@@ -185,45 +159,9 @@ CREATE TABLE `users` (
   `display_order` int(11) NOT NULL DEFAULT 0
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- --------------------------------------------------------
-
---
--- Table structure for table `waste_bins`
---
-
-CREATE TABLE `waste_bins` (
-  `id` varchar(40) NOT NULL,
-  `name` varchar(80) NOT NULL,
-  `fill_percent` tinyint(3) UNSIGNED NOT NULL DEFAULT 0,
-  `status` varchar(20) NOT NULL DEFAULT 'Clear',
-  `assigned_to` varchar(40) DEFAULT NULL,
-  `updated_at` varchar(40) DEFAULT NULL,
-  `display_order` int(11) NOT NULL DEFAULT 0
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
-
---
--- Table structure for table `waste_collection_history`
---
-
-CREATE TABLE `waste_collection_history` (
-  `id` int(10) UNSIGNED NOT NULL,
-  `bin_id` varchar(40) NOT NULL,
-  `status` varchar(20) NOT NULL,
-  `collected_at` varchar(40) NOT NULL,
-  `user_id` varchar(40) DEFAULT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 --
 -- Indexes for dumped tables
 --
-
---
--- Indexes for table `crop_readiness`
---
-ALTER TABLE `crop_readiness`
-  ADD PRIMARY KEY (`product_id`);
 
 --
 -- Indexes for table `harvests`
@@ -232,13 +170,6 @@ ALTER TABLE `harvests`
   ADD PRIMARY KEY (`id`),
   ADD KEY `harvests_product` (`product_id`),
   ADD KEY `harvests_staff` (`staff_id`);
-
---
--- Indexes for table `module_history`
---
-ALTER TABLE `module_history`
-  ADD PRIMARY KEY (`id`),
-  ADD KEY `module_history_module` (`module`);
 
 --
 -- Indexes for table `orders`
@@ -292,29 +223,8 @@ ALTER TABLE `users`
   ADD UNIQUE KEY `users_username` (`username`);
 
 --
--- Indexes for table `waste_bins`
---
-ALTER TABLE `waste_bins`
-  ADD PRIMARY KEY (`id`),
-  ADD KEY `waste_bins_assigned` (`assigned_to`);
-
---
--- Indexes for table `waste_collection_history`
---
-ALTER TABLE `waste_collection_history`
-  ADD PRIMARY KEY (`id`),
-  ADD KEY `waste_history_bin` (`bin_id`),
-  ADD KEY `waste_history_user` (`user_id`);
-
---
 -- AUTO_INCREMENT for dumped tables
 --
-
---
--- AUTO_INCREMENT for table `module_history`
---
-ALTER TABLE `module_history`
-  MODIFY `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `order_payments`
@@ -329,20 +239,8 @@ ALTER TABLE `product_price_history`
   MODIFY `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
--- AUTO_INCREMENT for table `waste_collection_history`
---
-ALTER TABLE `waste_collection_history`
-  MODIFY `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT;
-
---
 -- Constraints for dumped tables
 --
-
---
--- Constraints for table `crop_readiness`
---
-ALTER TABLE `crop_readiness`
-  ADD CONSTRAINT `crop_readiness_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `harvests`
@@ -380,17 +278,65 @@ ALTER TABLE `product_subscriptions`
   ADD CONSTRAINT `product_subscriptions_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE;
 
 --
--- Constraints for table `waste_bins`
+-- Table structure for table `devices`
 --
-ALTER TABLE `waste_bins`
-  ADD CONSTRAINT `waste_bins_user` FOREIGN KEY (`assigned_to`) REFERENCES `users` (`id`) ON DELETE SET NULL;
+
+CREATE TABLE IF NOT EXISTS `devices` (
+  `id` varchar(40) NOT NULL,
+  `name` varchar(80) NOT NULL,
+  `type` varchar(40) NOT NULL,
+  `module` varchar(40) DEFAULT NULL,
+  `location` varchar(120) DEFAULT NULL,
+  `token_hash` char(64) NOT NULL,
+  `active` tinyint(1) UNSIGNED NOT NULL DEFAULT 1,
+  `last_seen_at` datetime DEFAULT NULL,
+  `last_ip` varchar(45) DEFAULT NULL,
+  `firmware` varchar(40) DEFAULT NULL,
+  `metadata` text DEFAULT NULL,
+  `display_order` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_devices_token` (`token_hash`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Constraints for table `waste_collection_history`
+-- Table structure for table `sensor_readings`
 --
-ALTER TABLE `waste_collection_history`
-  ADD CONSTRAINT `waste_history_bin_fk` FOREIGN KEY (`bin_id`) REFERENCES `waste_bins` (`id`) ON DELETE CASCADE,
-  ADD CONSTRAINT `waste_history_user_fk` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL;
+
+CREATE TABLE IF NOT EXISTS `sensor_readings` (
+  `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `device_id` varchar(40) DEFAULT NULL,
+  `module` varchar(40) NOT NULL,
+  `metric` varchar(40) NOT NULL,
+  `value` double NOT NULL,
+  `recorded_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_readings_module_time` (`module`,`recorded_at`),
+  KEY `idx_readings_device_time` (`device_id`,`recorded_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Table structure for table `device_commands`
+--
+
+CREATE TABLE IF NOT EXISTS `device_commands` (
+  `id` varchar(40) NOT NULL,
+  `device_id` varchar(40) NOT NULL,
+  `module` varchar(40) NOT NULL,
+  `action` varchar(40) NOT NULL,
+  `payload` text DEFAULT NULL,
+  `status` varchar(20) NOT NULL DEFAULT 'pending',
+  `created_at` datetime NOT NULL,
+  `delivered_at` datetime DEFAULT NULL,
+  `acked_at` datetime DEFAULT NULL,
+  `expires_at` datetime DEFAULT NULL,
+  `result` text DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_commands_device_status` (`device_id`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Additive IoT tables end.
+--
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;

@@ -2,6 +2,8 @@
 
 namespace App\Controllers;
 
+use App\Services\DeviceAuthService;
+use App\Services\DeviceHealthService;
 use App\Services\NotificationService;
 use App\Services\FarmProductService;
 use App\Services\SimulationService;
@@ -13,8 +15,6 @@ final class Pages extends BaseController
         'smart-irrigation' => ['irrigation', 'Smart Irrigation'],
         'soil-environment' => ['environment', 'Soil and Environmental Monitoring'],
         'water-resource' => ['flood', 'Smart Water Resource Management'],
-        'farm-waste' => ['waste', 'Farm Waste Management'],
-        'greenhouse' => ['greenhouse', 'Smart Greenhouse Monitoring'],
     ];
 
     public function home() {
@@ -53,17 +53,13 @@ final class Pages extends BaseController
     {
         $role = (string) session('role');
         $state = (new SimulationService())->state();
+        $state['robot'] = (new \App\Services\RobotArmService())->stateWithConfig();
+        $state['deviceHealth'] = (new DeviceHealthService())->summary($state);
         unset($state['users']);
+        foreach ($state['devices'] ?? [] as $deviceId => $device) {
+            unset($state['devices'][$deviceId]['token_hash']);
+        }
         return view(($role === 'personnel' ? 'farmer-staff' : 'admin') . '/overview', ['role' => $role, 'state' => $state]);
-    }
-
-    public function personnelWaste()
-    {
-        $state = (new SimulationService())->state();
-        $id = (string) session('userId');
-        $state['waste']['bins'] = array_filter($state['waste']['bins'], static fn ($bin): bool => $bin['assigned_to'] === $id);
-        $state = ['waste' => $state['waste'], 'notifications' => array_values(array_filter($state['notifications'], static fn ($item): bool => in_array($item['category'], ['Farm Waste', 'Waste'], true))), 'activity' => array_values(array_filter($state['activity'], static fn ($event): bool => $event['category'] === 'waste'))];
-        return view('farmer-staff/farm-waste', ['role' => 'personnel', 'state' => $state]);
     }
 
     public function facility(string $module)
@@ -101,7 +97,12 @@ final class Pages extends BaseController
 
     public function settings()
     {
-        $state = (new SimulationService())->state(); unset($state['users']);
+        $state = (new SimulationService())->state();
+        $state['robot'] = (new \App\Services\RobotArmService())->stateWithConfig();
+        unset($state['users']);
+        foreach ($state['devices'] ?? [] as $deviceId => $device) {
+            unset($state['devices'][$deviceId]['token_hash']);
+        }
         return view('admin/settings', ['state' => $state]);
     }
 
@@ -135,11 +136,27 @@ final class Pages extends BaseController
         return view('farmer-staff/inventory', ['products' => (new FarmProductService())->all()]);
     }
 
-    public function cropHarvest()
+    public function cropVision(string $section = 'overview')
     {
+        if (! in_array($section, ['overview', 'decisions', 'harvest'], true)) {
+            $section = 'overview';
+        }
         $state = (new SimulationService())->state();
+        unset($state['users']);
+        foreach ($state['devices'] ?? [] as $deviceId => $device) {
+            unset($state['devices'][$deviceId]['token_hash']);
+        }
+        $robot = new \App\Services\RobotArmService();
+        $state['robot'] = $robot->stateWithConfig();
         $folder = session('role') === 'personnel' ? 'farmer-staff' : 'admin';
-        return view($folder . '/crop-harvest', ['state' => $state['crop_harvest'], 'products' => array_values($state['products'])]);
+        return view($folder . '/crop-vision', [
+            'state' => $state,
+            'robot' => $state['robot'],
+            'config' => $robot->configSummary(),
+            'products' => array_values(array_filter($state['products'], static fn ($product): bool => (bool) $product['active'] && ($product['archived_at'] ?? null) === null)),
+            'role' => (string) session('role'),
+            'section' => $section,
+        ]);
     }
 
     public function harvestReports()
@@ -148,5 +165,26 @@ final class Pages extends BaseController
         if (! preg_match('/^\d{4}-\d{2}$/', $month)) $month = date('Y-m');
         $report = (new FarmProductService())->monthlyReport($month);
         return view('admin/reports', ['month' => $month, 'report' => $report]);
+    }
+
+    public function devices()
+    {
+        $state = (new SimulationService())->state();
+        $state['robot'] = (new \App\Services\RobotArmService())->stateWithConfig();
+        $state['deviceHealth'] = (new DeviceHealthService())->summary($state);
+        unset($state['users']);
+        foreach ($state['devices'] ?? [] as $deviceId => $device) {
+            unset($state['devices'][$deviceId]['token_hash']);
+        }
+
+        $auth = new DeviceAuthService();
+        $devices = $auth->listDevices();
+        $deviceTypes = config('Devices')->deviceTypes;
+
+        return view('admin/devices', [
+            'state' => $state,
+            'devices' => $devices,
+            'deviceTypes' => $deviceTypes,
+        ]);
     }
 }

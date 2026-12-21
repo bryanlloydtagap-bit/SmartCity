@@ -12,21 +12,6 @@ final class FarmProductService
 
     public function watched(string $userId): array { return $this->store->read()['subscriptions'][$userId] ?? []; }
 
-    public function simulateCameraScan(): array
-    {
-        return $this->store->transact(static function (array &$state): array {
-            foreach ($state['crop_harvest']['readiness'] as &$estimate) {
-                $estimate['ready'] = max(0, min(40, $estimate['ready'] + random_int(-2, 2)));
-                $estimate['almost'] = max(0, min(40, $estimate['almost'] + random_int(-2, 2)));
-                $estimate['not_ready'] = max(0, min(40, $estimate['not_ready'] + random_int(-2, 2)));
-            }
-            unset($estimate);
-            $state['crop_harvest']['last_scan'] = date(DATE_ATOM);
-            StateEvents::activity($state, 'A simulated crop camera scan updated harvest-readiness estimates.', 'crop-harvest');
-            return ['ok' => true, 'crop_harvest' => $state['crop_harvest']];
-        });
-    }
-
     public function watch(string $userId, string $productId, bool $enabled): array
     {
         return $this->store->transact(static function (array &$state) use ($userId, $productId, $enabled): array {
@@ -39,24 +24,36 @@ final class FarmProductService
         });
     }
 
-    public function harvest(string $productId, int $quantity, string $userId): array
+    public function harvest(string $productId, int $quantity, string $userId, string $source = 'manual', ?string $decisionId = null): array
     {
-        return $this->store->transact(static function (array &$state) use ($productId, $quantity, $userId): array {
+        $source = preg_replace('/[^a-z0-9_-]/i', '', $source) ?: 'manual';
+        $decisionId = $decisionId !== null ? substr(preg_replace('/[^A-Za-z0-9._:-]/', '', $decisionId) ?? '', 0, 80) : null;
+
+        return $this->store->transact(static function (array &$state) use ($productId, $quantity, $userId, $source, $decisionId): array {
             if (! isset($state['products'][$productId])) return ['ok' => false, 'error' => 'Vegetable not found.'];
             if ($quantity < 1) return ['ok' => false, 'error' => 'Harvest quantity must be at least one.'];
-            $ready = (int) ($state['crop_harvest']['readiness'][$productId]['ready'] ?? 0);
-            if ($quantity > $ready) return ['ok' => false, 'error' => 'Confirm a quantity no greater than the camera estimate marked ready.'];
+            if ($quantity > 500) return ['ok' => false, 'error' => 'Harvest quantity cannot exceed 500 kg per record.'];
 
-            $state['crop_harvest']['readiness'][$productId]['ready'] -= $quantity;
             $product = &$state['products'][$productId];
             $wasAvailable = ($product['stock'] - $product['reserved']) > 0;
             $product['stock'] += $quantity;
             $user = $state['users'][$userId] ?? ['name' => 'Farm staff'];
-            $record = ['id' => 'harvest-' . bin2hex(random_bytes(5)), 'product_id' => $productId, 'product_name' => $product['name'], 'quantity' => $quantity, 'staff_id' => $userId, 'staff_name' => $user['name'], 'harvested_at' => date(DATE_ATOM)];
+            $record = [
+                'id' => 'harvest-' . bin2hex(random_bytes(5)),
+                'product_id' => $productId,
+                'product_name' => $product['name'],
+                'unit' => $product['unit'] ?? 'kg',
+                'quantity' => $quantity,
+                'staff_id' => $userId,
+                'staff_name' => $user['name'],
+                'source' => $source,
+                'decision_id' => $decisionId,
+                'harvested_at' => date(DATE_ATOM),
+            ];
             array_unshift($state['harvests'], $record);
             $state['harvests'] = array_slice($state['harvests'], 0, 2000);
-            StateEvents::activity($state, $user['name'] . ' harvested ' . $quantity . ' ' . $product['unit'] . ' of ' . $product['name'] . '.', 'harvest');
-            StateEvents::notify($state, 'Harvest', $product['name'] . ' harvest recorded. Inventory increased by ' . $quantity . ' ' . $product['unit'] . '.', 'success');
+            StateEvents::activity($state, $user['name'] . ' recorded ' . $quantity . ' ' . ($product['unit'] ?? 'kg') . ' of ' . $product['name'] . ' as harvested.', 'harvest');
+            StateEvents::notify($state, 'Harvest', $product['name'] . ' harvest recorded. Inventory increased by ' . $quantity . ' ' . ($product['unit'] ?? 'kg') . '.', 'success');
             if (! $wasAvailable && ($product['stock'] - $product['reserved']) > 0) self::notifyWatchers($state, $productId);
             unset($product);
             return ['ok' => true, 'harvest' => $record];
@@ -142,10 +139,6 @@ final class FarmProductService
                 'price_history' => $priceHistory,
                 'archived_at' => null,
             ];
-            // Add crop harvest readiness entry
-            if (! isset($state['crop_harvest']['readiness'][$slug])) {
-                $state['crop_harvest']['readiness'][$slug] = ['ready' => 0, 'almost' => 0, 'not_ready' => 0];
-            }
             StateEvents::activity($state, 'New product added: ' . $name . '.', 'inventory');
             return ['ok' => true, 'product' => $state['products'][$slug]];
         });

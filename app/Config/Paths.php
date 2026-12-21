@@ -21,9 +21,13 @@ class Paths
     public function __construct()
     {
         $projectWritable = __DIR__ . '/../../writable';
+        $overrideWritable = getenv('SMARTCITY_WRITABLE_PATH');
         $runtimePath = is_writable($projectWritable)
             ? $projectWritable
             : rtrim(sys_get_temp_dir(), '\\/') . DIRECTORY_SEPARATOR . 'smartcity-writable';
+        if (is_string($overrideWritable) && $overrideWritable !== '' && is_dir($overrideWritable) && is_writable($overrideWritable)) {
+            $runtimePath = rtrim($overrideWritable, '\\/');
+        }
 
         foreach (['', 'cache', 'logs', 'session', 'uploads', 'debugbar', 'state'] as $directory) {
             $path = $runtimePath . ($directory === '' ? '' : DIRECTORY_SEPARATOR . $directory);

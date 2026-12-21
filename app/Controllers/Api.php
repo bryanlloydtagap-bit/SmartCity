@@ -2,12 +2,16 @@
 
 namespace App\Controllers;
 
+use App\Services\DeviceAuthService;
+use App\Services\DeviceCommandService;
+use App\Services\DeviceHealthService;
+use App\Services\DeviceTelemetryService;
 use App\Services\NotificationService;
 use App\Services\FarmProductService;
 use App\Services\SimulationService;
 use App\Services\StateEvents;
 use App\Services\UserService;
-use App\Services\WasteManagementService;
+use App\Services\RobotArmService;
 
 final class Api extends BaseController
 {
@@ -19,12 +23,9 @@ final class Api extends BaseController
     private function stateForCurrentRole(): array
     {
         $state = (new SimulationService())->state();
+        $state['robot'] = (new RobotArmService())->stateWithConfig();
         if (session('role') === 'personnel') {
-            $userId = (string) session('userId');
-            $state['waste']['bins'] = array_filter($state['waste']['bins'], static fn ($bin): bool => $bin['assigned_to'] === $userId);
-            $state['notifications'] = array_values(array_filter($state['notifications'], static fn ($item): bool => in_array($item['category'], ['Farm Waste', 'Waste'], true)));
-            $state['activity'] = array_values(array_filter($state['activity'], static fn ($item): bool => $item['category'] === 'waste'));
-            unset($state['users'], $state['flood'], $state['irrigation']);
+            unset($state['users']);
         } elseif (session('role') === 'resident') {
             unset($state['users']);
             $userId = (string) session('userId');
@@ -34,6 +35,10 @@ final class Api extends BaseController
         } else {
             unset($state['users']);
         }
+        foreach ($state['devices'] ?? [] as $deviceId => $device) {
+            unset($state['devices'][$deviceId]['token_hash']);
+        }
+        $state['deviceHealth'] = (new DeviceHealthService())->summary($state);
         return $state;
     }
 
@@ -53,16 +58,18 @@ final class Api extends BaseController
         return $this->json(['ok' => true, 'state' => $this->stateForCurrentRole()]);
     }
 
-    public function scanCrops()
-    {
-        return $this->json((new FarmProductService())->simulateCameraScan());
-    }
-
     public function recordHarvest()
     {
         $data = $this->request->getJSON(true) ?? [];
         if (! $this->validateData($data, ['product_id' => 'required|alpha_dash|max_length[40]', 'quantity' => 'required|is_natural_no_zero|less_than_equal_to[500]'])) return $this->json(['error' => implode(' ', $this->validator->getErrors())], 422);
-        $result = (new FarmProductService())->harvest($data['product_id'], (int) $data['quantity'], (string) session('userId'));
+        $source = (string) ($data['source'] ?? 'manual');
+        if (! in_array($source, ['manual', 'robot_pick'], true)) return $this->json(['error' => 'Choose manual or robot_pick as the harvest source.'], 422);
+        $decisionId = isset($data['decision_id']) && is_string($data['decision_id']) ? trim($data['decision_id']) : null;
+        if ($decisionId !== null && $decisionId !== '' && ! preg_match('/^[A-Za-z0-9._:-]{4,80}$/', $decisionId)) {
+            return $this->json(['error' => 'Decision id must be 4-80 characters (letters, numbers, . _ : -).'], 422);
+        }
+        if ($decisionId === '') $decisionId = null;
+        $result = (new FarmProductService())->harvest($data['product_id'], (int) $data['quantity'], (string) session('userId'), $source, $decisionId);
         return $this->json($result, $result['ok'] ? 200 : 422);
     }
 
@@ -158,21 +165,41 @@ final class Api extends BaseController
         return $this->json($result, $result['ok'] ? 200 : 404);
     }
 
-    public function wasteStatus(string $binId)
+    public function robotEmergencyStop()
     {
-        $data = $this->request->getJSON(true) ?? [];
-        $status = (string) ($data['status'] ?? '');
-        if (! in_array($status, ['Pending', 'Assigned', 'In Progress', 'Collected'], true)) return $this->json(['error' => 'Choose a valid collection status.'], 422);
-        $result = (new WasteManagementService())->updateStatus($binId, $status, (string) session('userId'), (string) session('role'));
-        return $this->json($result, $result['ok'] ? 200 : 403);
+        $actor = (string) (session('user') ?? 'Operator');
+        $result = (new RobotArmService())->emergencyStop($actor);
+        return $this->json([
+            'ok' => true,
+            'arm_notified' => (bool) ($result['arm_notified'] ?? false),
+            'state' => $this->stateForCurrentRole(),
+        ]);
     }
 
-    public function assignWasteTask(string $binId)
+    public function robotResetStop()
     {
-        $data = $this->request->getJSON(true) ?? [];
-        $userId = ($data['user_id'] ?? '') === '' ? null : (string) $data['user_id'];
-        $result = (new WasteManagementService())->assign($binId, $userId);
-        return $this->json($result, $result['ok'] ? 200 : 422);
+        $actor = (string) (session('user') ?? 'Administrator');
+        $result = (new RobotArmService())->resetStop($actor);
+        if (! $result['ok']) return $this->json($result, 422);
+        return $this->json([
+            'ok' => true,
+            'already_clear' => (bool) ($result['already_clear'] ?? false),
+            'arm_notified' => (bool) ($result['arm_notified'] ?? false),
+            'state' => $this->stateForCurrentRole(),
+        ]);
+    }
+
+    public function robotSimulate()
+    {
+        $actor = (string) (session('user') ?? 'Operator');
+        $result = (new RobotArmService())->simulateDetection($actor);
+        if (! $result['ok']) return $this->json($result, (int) ($result['status'] ?? 422));
+        return $this->json([
+            'ok' => true,
+            'simulated' => (bool) ($result['simulated'] ?? false),
+            'decision' => $result['decision'] ?? null,
+            'state' => $this->stateForCurrentRole(),
+        ]);
     }
 
     public function readNotification(string $id)
@@ -185,18 +212,33 @@ final class Api extends BaseController
     {
         $data = $this->request->getJSON(true) ?? [];
         $simulation = new SimulationService();
-        foreach (['flood', 'waste', 'irrigation'] as $module) {
+        foreach (['flood', 'irrigation'] as $module) {
             if (! isset($data[$module])) continue;
-            $value = $data[$module];
-            $action = match ($module) { 'flood' => 'thresholds', 'waste' => 'threshold', 'irrigation' => 'thresholds' };
-            $value = $module === 'waste' ? ($value['threshold'] ?? null) : $value;
-            $result = $simulation->command($module, $action, $value);
+            $result = $simulation->command($module, 'thresholds', $data[$module]);
             if (! $result['ok']) return $this->json($result, 422);
         }
         if (isset($data['simulation_enabled']) && ! is_bool($data['simulation_enabled'])) return $this->json(['error' => 'Simulation status must be true or false.'], 422);
         if (isset($data['tick_seconds']) && (! is_int($data['tick_seconds']) || $data['tick_seconds'] < 2 || $data['tick_seconds'] > 30)) return $this->json(['error' => 'Simulation interval must be between 2 and 30 seconds.'], 422);
+        if (isset($data['module_modes']) && is_array($data['module_modes'])) {
+            foreach ($data['module_modes'] as $module => $mode) {
+                if (! in_array($module, ['flood', 'irrigation', 'environment'], true)) {
+                    return $this->json(['error' => "Invalid module: {$module}."], 422);
+                }
+                if (! in_array($mode, ['simulation', 'hardware'], true)) {
+                    return $this->json(['error' => "Invalid mode for {$module}: must be 'simulation' or 'hardware'."], 422);
+                }
+            }
+        }
+        if (isset($data['max_silence_seconds']) && (! is_int($data['max_silence_seconds']) || $data['max_silence_seconds'] < 30 || $data['max_silence_seconds'] > 3600)) {
+            return $this->json(['error' => 'Staleness threshold must be between 30 and 3600 seconds.'], 422);
+        }
         (new \App\Services\Storage\DatabaseStateStore())->transact(static function (array &$state) use ($data): void {
-            foreach (['simulation_enabled', 'tick_seconds'] as $key) if (array_key_exists($key, $data)) $state['settings'][$key] = $data[$key];
+            foreach (['simulation_enabled', 'tick_seconds', 'max_silence_seconds'] as $key) {
+                if (array_key_exists($key, $data)) $state['settings'][$key] = $data[$key];
+            }
+            if (isset($data['module_modes']) && is_array($data['module_modes'])) {
+                $state['settings']['module_modes'] = array_merge($state['settings']['module_modes'] ?? [], $data['module_modes']);
+            }
             StateEvents::activity($state, 'System settings updated.', 'settings');
         });
         return $this->json(['ok' => true, 'state' => $this->stateForCurrentRole()]);
@@ -217,5 +259,111 @@ final class Api extends BaseController
         if (! is_bool($data['active'] ?? null)) return $this->json(['error' => 'Account status must be true or false.'], 422);
         $result = (new UserService())->setActive($id, $data['active']);
         return $this->json($result, $result['ok'] ? 200 : 422);
+    }
+
+    // ------------------------------------------------------------------
+    // Device management (admin only)
+    // ------------------------------------------------------------------
+
+    public function createDevice()
+    {
+        $data = $this->request->getJSON(true) ?? [];
+        if (! $this->validateData($data, ['name' => 'required|min_length[2]|max_length[80]', 'type' => 'required|in_list[sensor_node,actuator,camera,vision_bridge,arm]', 'module' => 'permit_empty|in_list[flood,irrigation,environment,robot]', 'location' => 'permit_empty|max_length[120]', 'display_order' => 'permit_empty|is_natural'])) {
+            return $this->json(['error' => implode(' ', $this->validator->getErrors())], 422);
+        }
+
+        $auth = new DeviceAuthService();
+        $result = $auth->provisionDevice($data);
+
+        if (! $result['ok']) {
+            return $this->json(['error' => $result['error']], 422);
+        }
+
+        // Return device info + token (token shown ONCE)
+        return $this->json([
+            'ok' => true,
+            'device' => $result['device'],
+            'token' => $result['token'],
+            'state' => $this->stateForCurrentRole(),
+        ], 201);
+    }
+
+    public function deviceStatus(string $id)
+    {
+        $data = $this->request->getJSON(true) ?? [];
+        if (! is_bool($data['active'] ?? null)) return $this->json(['error' => 'Status must be true or false.'], 422);
+
+        $auth = new DeviceAuthService();
+        $result = $auth->setDeviceStatus($id, $data['active']);
+
+        return $this->json($result + ['state' => $this->stateForCurrentRole()], $result['ok'] ? 200 : 422);
+    }
+
+    public function rotateDeviceToken(string $id)
+    {
+        $auth = new DeviceAuthService();
+        $result = $auth->rotateToken($id);
+
+        if (! $result['ok']) {
+            return $this->json(['error' => $result['error']], 422);
+        }
+
+        return $this->json([
+            'ok' => true,
+            'token' => $result['token'],
+            'state' => $this->stateForCurrentRole(),
+        ]);
+    }
+
+    public function deviceCommand(string $id)
+    {
+        $data = $this->request->getJSON(true) ?? [];
+        if (! $this->validateData($data, ['action' => 'required|max_length[40]', 'payload' => 'permit_empty'])) {
+            return $this->json(['error' => implode(' ', $this->validator->getErrors())], 422);
+        }
+
+        $device = (new DeviceAuthService())->getDevice($id);
+        if ($device === null) {
+            return $this->json(['error' => 'Device not found.'], 404);
+        }
+        if (! $device['active']) {
+            return $this->json(['error' => 'Device is inactive.'], 422);
+        }
+        $module = $device['module'] ?? null;
+        if ($module === null) {
+            return $this->json(['error' => 'Device is not bound to a module.'], 422);
+        }
+
+        $cmd = new DeviceCommandService();
+        $result = $cmd->enqueueCommand($id, $module, [
+            'action' => $data['action'],
+            'payload' => $data['payload'] ?? [],
+            'expires_seconds' => 60,
+        ]);
+
+        return $this->json($result + ['state' => $this->stateForCurrentRole()], $result['ok'] ? 200 : 422);
+    }
+
+    public function deviceReadings(string $id)
+    {
+        $from = $this->request->getGet('from');
+        $to = $this->request->getGet('to');
+        $metric = $this->request->getGet('metric');
+
+        $device = (new DeviceAuthService())->getDevice($id);
+        if ($device === null) {
+            return $this->json(['error' => 'Device not found.'], 404);
+        }
+
+        $cmd = new DeviceCommandService();
+        $readings = $cmd->getDeviceReadings($id, $from, $to, $metric);
+        $commands = $cmd->getCommandHistory($id, 10);
+
+        return $this->json([
+            'ok' => true,
+            'device' => $device,
+            'readings' => $readings,
+            'commands' => $commands,
+        ]);
     }
 }
