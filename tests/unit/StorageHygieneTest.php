@@ -121,7 +121,7 @@ final class StorageHygieneTest extends CIUnitTestCase
         $this->assertStringNotContainsString('DROP TABLE IF EXISTS `module_history`', $schema);
 
         // Check that system_settings still exists (it holds module JSON with history)
-        $this->assertStringContainsString('CREATE TABLE `system_settings`', $schema);
+        $this->assertMatchesRegularExpression('/CREATE TABLE (?:IF NOT EXISTS )?`system_settings`/', $schema);
 
         // module_history should NOT have alert/notification columns (legacy check)
         $this->assertStringNotContainsString('alert', strtolower($schema));

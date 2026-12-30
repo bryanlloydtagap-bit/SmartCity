@@ -66,6 +66,7 @@ Vagrantfile
 !/writable/debugbar/index.html
 
 php_errors.log
+*.log
 
 # Local database dumps can contain real user and order records.
 /smartcity_db_backup*.sql

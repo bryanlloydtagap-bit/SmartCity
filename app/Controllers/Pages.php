@@ -35,13 +35,6 @@ final class Pages extends BaseController
             $sales[$key]['quantity'] += (int) $order['quantity'];
             $sales[$key]['total'] += (float) $order['total'];
         }
-        if ($sales === []) {
-            $sales = [
-                ['product_id' => 'tomato', 'product_name' => 'Tomato', 'unit' => 'kg', 'unit_price' => 4.50, 'quantity' => 12, 'total' => 54.00],
-                ['product_id' => 'pechay', 'product_name' => 'Pechay', 'unit' => 'kg', 'unit_price' => 3.00, 'quantity' => 8, 'total' => 24.00],
-                ['product_id' => 'eggplant', 'product_name' => 'Eggplant', 'unit' => 'kg', 'unit_price' => 5.00, 'quantity' => 5, 'total' => 25.00],
-            ];
-        }
         usort($sales, static fn ($a, $b) => $b['quantity'] <=> $a['quantity']);
         $top3 = array_slice($sales, 0, 3);
         return view('customer/home', ['alerts' => $alerts, 'products' => $products, 'top3' => $top3]);
@@ -55,19 +48,14 @@ final class Pages extends BaseController
         $state = (new SimulationService())->state();
         $state['robot'] = (new \App\Services\RobotArmService())->stateWithConfig();
         $state['deviceHealth'] = (new DeviceHealthService())->summary($state);
-        unset($state['users']);
-        foreach ($state['devices'] ?? [] as $deviceId => $device) {
-            unset($state['devices'][$deviceId]['token_hash']);
-        }
-        return view(($role === 'personnel' ? 'farmer-staff' : 'admin') . '/overview', ['role' => $role, 'state' => $state]);
+        return view(($role === 'personnel' ? 'farmer-staff' : 'admin') . '/overview', ['role' => $role, 'state' => $this->sanitizeState($state)]);
     }
 
     public function facility(string $module)
     {
         if (! isset(self::FACILITIES[$module])) return $this->response->setStatusCode(404)->setBody('Farm application not found.');
         [$stateKey, $title] = self::FACILITIES[$module];
-        $state = (new SimulationService())->state();
-        unset($state['users']);
+        $state = $this->sanitizeState((new SimulationService())->state());
         $page = $module;
         $folder = session('role') === 'personnel' ? 'farmer-staff' : 'admin';
         return view($folder . '/' . $page, ['module' => $stateKey, 'title' => $title, 'state' => $state[$stateKey] ?? [], 'users' => (new UserService())->all()]);
@@ -99,11 +87,7 @@ final class Pages extends BaseController
     {
         $state = (new SimulationService())->state();
         $state['robot'] = (new \App\Services\RobotArmService())->stateWithConfig();
-        unset($state['users']);
-        foreach ($state['devices'] ?? [] as $deviceId => $device) {
-            unset($state['devices'][$deviceId]['token_hash']);
-        }
-        return view('admin/settings', ['state' => $state]);
+        return view('admin/settings', ['state' => $this->sanitizeState($state)]);
     }
 
     public function catalog()
@@ -142,12 +126,9 @@ final class Pages extends BaseController
             $section = 'overview';
         }
         $state = (new SimulationService())->state();
-        unset($state['users']);
-        foreach ($state['devices'] ?? [] as $deviceId => $device) {
-            unset($state['devices'][$deviceId]['token_hash']);
-        }
         $robot = new \App\Services\RobotArmService();
         $state['robot'] = $robot->stateWithConfig();
+        $state = $this->sanitizeState($state);
         $folder = session('role') === 'personnel' ? 'farmer-staff' : 'admin';
         return view($folder . '/crop-vision', [
             'state' => $state,
@@ -172,10 +153,7 @@ final class Pages extends BaseController
         $state = (new SimulationService())->state();
         $state['robot'] = (new \App\Services\RobotArmService())->stateWithConfig();
         $state['deviceHealth'] = (new DeviceHealthService())->summary($state);
-        unset($state['users']);
-        foreach ($state['devices'] ?? [] as $deviceId => $device) {
-            unset($state['devices'][$deviceId]['token_hash']);
-        }
+        $state = $this->sanitizeState($state);
 
         $auth = new DeviceAuthService();
         $devices = $auth->listDevices();
@@ -186,5 +164,19 @@ final class Pages extends BaseController
             'devices' => $devices,
             'deviceTypes' => $deviceTypes,
         ]);
+    }
+
+    /**
+     * Strip internal-only state fields (user credentials, device token hashes)
+     * before handing the state array to a view.
+     */
+    private function sanitizeState(array $state): array
+    {
+        unset($state['users']);
+        foreach ($state['devices'] ?? [] as $deviceId => $device) {
+            unset($state['devices'][$deviceId]['token_hash']);
+        }
+
+        return $state;
     }
 }

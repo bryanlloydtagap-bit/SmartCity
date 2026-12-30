@@ -33,11 +33,6 @@ final class RobotArmService
         $this->config ??= config(Robot::class);
     }
 
-    public function config(): Robot
-    {
-        return $this->config;
-    }
-
     /**
      * Safe default robot state stored in system_settings['robot'].
      */

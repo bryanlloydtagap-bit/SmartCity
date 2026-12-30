@@ -231,27 +231,6 @@ final class DeviceAuthService
     }
 
     /**
-     * Update device last_seen and metadata (called from telemetry ingestion).
-     */
-    public function updateDeviceHeartbeat(string $deviceId, array $meta = []): void
-    {
-        $this->store->transact(static function (array &$state) use ($deviceId, $meta): void {
-            if (! isset($state['devices'][$deviceId])) {
-                return;
-            }
-            $now = date('Y-m-d H:i:s');
-            $state['devices'][$deviceId]['last_seen_at'] = $now;
-            $state['devices'][$deviceId]['last_ip'] = $meta['ip'] ?? null;
-            if (isset($meta['firmware'])) {
-                $state['devices'][$deviceId]['firmware'] = (string) $meta['firmware'];
-            }
-            if (isset($meta['metadata'])) {
-                $state['devices'][$deviceId]['metadata'] = json_encode($meta['metadata']);
-            }
-        });
-    }
-
-    /**
      * Get active devices for a specific module (used for command routing).
      *
      * @return array<int, array>

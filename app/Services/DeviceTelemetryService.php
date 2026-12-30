@@ -129,60 +129,6 @@ final class DeviceTelemetryService
     }
 
     /**
-     * Acknowledge a command from a device.
-     *
-     * @param array{id: string, module: string} $device
-     * @param array{status: string, result?: mixed} $ack
-     *
-     * @return array{ok: bool, error?: string}
-     */
-    public function acknowledgeCommand(array $device, array $ack): array
-    {
-        $commandId = (string) ($ack['id'] ?? '');
-        $status = (string) ($ack['status'] ?? '');
-        $result = $ack['result'] ?? null;
-
-        if ($commandId === '' || ! in_array($status, ['acked', 'failed'], true)) {
-            return ['ok' => false, 'error' => 'Invalid ack payload.'];
-        }
-
-        return $this->store->transact(static function (array &$state) use ($device, $commandId, $status, $result): array {
-            $commands = $state['device_commands'] ?? [];
-            if (! isset($commands[$commandId])) {
-                return ['ok' => false, 'error' => 'Command not found.'];
-            }
-
-            $cmd = $commands[$commandId];
-            if ($cmd['device_id'] !== $device['id']) {
-                return ['ok' => false, 'error' => 'Command does not belong to this device.'];
-            }
-            if ($cmd['status'] !== 'pending' && $cmd['status'] !== 'delivered') {
-                return ['ok' => false, 'error' => 'Command already finalized.'];
-            }
-
-            $now = date('Y-m-d H:i:s');
-            $cmd['status'] = $status;
-            $cmd['acked_at'] = $now;
-            if ($result !== null) {
-                $cmd['result'] = is_array($result) || is_object($result) ? json_encode($result) : (string) $result;
-            }
-
-            // Apply physical effect on ack
-            if ($status === 'acked') {
-                self::applyCommandEffectStatic($state, $cmd);
-            } elseif ($status === 'failed') {
-                $notificationMsg = "Device {$device['name']} reported command failure: {$cmd['action']}";
-                \App\Services\StateEvents::notify($state, $cmd['module'], $notificationMsg, 'danger');
-                \App\Services\StateEvents::activity($state, "Command failed: {$cmd['action']} for {$device['name']}", $cmd['module']);
-            }
-
-            $state['device_commands'][$commandId] = $cmd;
-
-            return ['ok' => true];
-        });
-    }
-
-    /**
      * Validate and store a single reading.
      */
     private function validateAndStoreReading(array $device, array $reading, Devices $devicesConfig): array
@@ -401,33 +347,5 @@ final class DeviceTelemetryService
         }
 
         return null;
-    }
-
-    /**
-     * Apply the physical effect of a command to module state.
-     */
-    private static function applyCommandEffectStatic(array &$state, array $cmd): void
-    {
-        $module = $cmd['module'];
-        $action = $cmd['action'];
-        $payload = $cmd['payload'] ? json_decode($cmd['payload'], true) : [];
-
-        if ($module === 'flood' && $action === 'pump_on') {
-            $state['flood']['pump'] = true;
-            $state['flood']['auto'] = false;
-            \App\Services\StateEvents::notify($state, 'Water Resources', 'Water pump started by device command.', 'warning');
-        } elseif ($module === 'flood' && $action === 'pump_off') {
-            $state['flood']['pump'] = false;
-            \App\Services\StateEvents::notify($state, 'Water Resources', 'Water pump stopped by device command.', 'success');
-        } elseif ($module === 'irrigation' && $action === 'pump_on') {
-            $state['irrigation']['pump'] = true;
-            $state['irrigation']['auto'] = false;
-            \App\Services\StateEvents::notify($state, 'Smart Irrigation', 'Irrigation pump started by device command.', 'warning');
-        } elseif ($module === 'irrigation' && $action === 'pump_off') {
-            $state['irrigation']['pump'] = false;
-            \App\Services\StateEvents::notify($state, 'Smart Irrigation', 'Irrigation pump stopped by device command.', 'success');
-        }
-
-        \App\Services\StateEvents::activity($state, "Device command executed: {$action}", $module);
     }
 }

@@ -20,20 +20,37 @@ final class Api extends BaseController
         return $this->response->setStatusCode($status)->setJSON($data + ['csrf' => csrf_hash()]);
     }
 
+    /**
+     * Normalise an optional product image (URL or local asset path).
+     *
+     * @return string|null|false Normalised value, null when omitted, false when invalid.
+     */
+    private function normalizeImage(mixed $image): string|null|false
+    {
+        if ($image === null) {
+            return null;
+        }
+        $image = trim((string) $image);
+        if ($image === '') {
+            return null;
+        }
+        if (filter_var($image, FILTER_VALIDATE_URL) || preg_match('#^/[\w\-./]+\.(?:png|jpe?g|gif|webp|svg)$#i', $image)) {
+            return $image;
+        }
+
+        return false;
+    }
+
     private function stateForCurrentRole(): array
     {
         $state = (new SimulationService())->state();
         $state['robot'] = (new RobotArmService())->stateWithConfig();
-        if (session('role') === 'personnel') {
-            unset($state['users']);
-        } elseif (session('role') === 'resident') {
-            unset($state['users']);
+        unset($state['users']);
+        if (session('role') === 'resident') {
             $userId = (string) session('userId');
             $state['orders'] = array_values(array_filter($state['orders'], static fn ($order): bool => $order['customer_id'] === $userId));
             $state['subscriptions'] = [$userId => $state['subscriptions'][$userId] ?? []];
             $state['notifications'] = (new NotificationService())->forCustomer($userId);
-        } else {
-            unset($state['users']);
         }
         foreach ($state['devices'] ?? [] as $deviceId => $device) {
             unset($state['devices'][$deviceId]['token_hash']);
@@ -90,12 +107,8 @@ final class Api extends BaseController
     {
         $data = $this->request->getJSON(true) ?? [];
         if (! $this->validateData($data, ['description' => 'required|max_length[500]'])) return $this->json(['error' => implode(' ', $this->validator->getErrors())], 422);
-        $image = $data['image'] ?? null;
-        if ($image !== null) {
-            $image = trim((string) $image);
-            if ($image !== '' && ! filter_var($image, FILTER_VALIDATE_URL) && ! preg_match('#^/[\w\-./]+\.(?:png|jpe?g|gif|webp|svg)$#i', $image)) return $this->json(['error' => 'Image must be a URL or a local image path.'], 422);
-        }
-        if ($image === '') $image = null;
+        $image = $this->normalizeImage($data['image'] ?? null);
+        if ($image === false) return $this->json(['error' => 'Image must be a URL or a local image path.'], 422);
         $result = (new FarmProductService())->updateDetails($productId, (string) $data['description'], $image);
         return $this->json($result, $result['ok'] ? 200 : 422);
     }
@@ -112,12 +125,8 @@ final class Api extends BaseController
     {
         $data = $this->request->getJSON(true) ?? [];
         if (! $this->validateData($data, ['name' => 'required|min_length[2]|max_length[80]', 'price' => 'required|is_numeric|greater_than_equal_to[0]', 'stock' => 'required|is_natural', 'description' => 'max_length[500]'])) return $this->json(['error' => implode(' ', $this->validator->getErrors())], 422);
-        $image = $data['image'] ?? null;
-        if ($image !== null) {
-            $image = trim((string) $image);
-            if ($image !== '' && ! filter_var($image, FILTER_VALIDATE_URL) && ! preg_match('#^/[\w\-./]+\.(?:png|jpe?g|gif|webp|svg)$#i', $image)) return $this->json(['error' => 'Image must be a URL or a local image path.'], 422);
-        }
-        if ($image === '') $image = null;
+        $image = $this->normalizeImage($data['image'] ?? null);
+        if ($image === false) return $this->json(['error' => 'Image must be a URL or a local image path.'], 422);
         $result = (new FarmProductService())->createProduct(
             trim((string) $data['name']),
             (float) $data['price'],
